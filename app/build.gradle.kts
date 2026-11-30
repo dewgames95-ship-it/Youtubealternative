@@ -23,13 +23,14 @@ android {
     }
 
     signingConfigs {
+        // CI signs every release with the SAME key (GitHub secrets) so in-app updates install over the old version.
         create("release") {
-            val ks = System.getenv("KEYSTORE_FILE")
-            if (ks != null && file(ks).exists()) {
-                storeFile = file(ks)
+            val ks = System.getenv("KEYSTORE_FILE")?.let { file(it) }?.takeIf { it.exists() }
+            if (ks != null) {
+                storeFile = ks
                 storePassword = System.getenv("KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("KEY_ALIAS")
-                keyPassword = System.getenv("KEY_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS") ?: "ytclone"
+                keyPassword = System.getenv("KEYSTORE_PASSWORD")
             }
         }
     }
