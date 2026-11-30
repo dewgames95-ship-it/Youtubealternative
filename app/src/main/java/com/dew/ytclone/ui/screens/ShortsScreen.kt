@@ -68,6 +68,7 @@ import com.dew.ytclone.player.toast
 import com.dew.ytclone.ui.LocalNavigator
 import com.dew.ytclone.ui.components.Avatar
 import com.dew.ytclone.ui.components.ErrorView
+import com.dew.ytclone.player.WebFallbackPlayer
 import com.dew.ytclone.ui.components.Loading
 import com.dew.ytclone.ui.components.PagedState
 import com.dew.ytclone.ui.theme.YT
@@ -202,7 +203,7 @@ private fun ShortPage(video: VideoItem, isCurrent: Boolean, cache: MutableMap<St
         )
 
         var exo by remember { mutableStateOf<ExoPlayer?>(null) }
-        if (isCurrent && d != null) {
+        if (isCurrent && d != null && error == null) {
             DisposableEffect(video.id) {
                 val p = ExoPlayer.Builder(ctx)
                     .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
@@ -263,8 +264,8 @@ private fun ShortPage(video: VideoItem, isCurrent: Boolean, cache: MutableMap<St
             }
         }
 
-        // tap to pause / resume
-        Box(
+        // tap to pause / resume (native playback only)
+        if (error == null) Box(
             Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { paused = !paused },
             contentAlignment = Alignment.Center
         ) {
@@ -274,9 +275,8 @@ private fun ShortPage(video: VideoItem, isCurrent: Boolean, cache: MutableMap<St
         }
 
         if (isCurrent && d == null && error == null) Loading(Modifier.align(Alignment.Center))
-        if (isCurrent && error != null) Column(
-            Modifier.align(Alignment.Center).background(Color(0x99000000), RoundedCornerShape(12.dp)),
-        ) { ErrorView(error ?: "", { error = null; retry++ }) }
+        // native playback failed -> real YouTube page, video only
+        if (isCurrent && error != null) WebFallbackPlayer(video.id, isShort = true, modifier = Modifier.fillMaxSize())
 
         // bottom scrim
         Box(

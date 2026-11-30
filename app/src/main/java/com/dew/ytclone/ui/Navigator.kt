@@ -26,6 +26,7 @@ class Navigator(val nav: NavHostController) {
 object Routes {
     const val HOME = "home"
     const val SHORTS = "shorts"
+    const val SUBSCRIPTIONS = "subscriptions"
     const val YOU = "you"
     const val NOTIFICATIONS = "notifications"
     const val SETTINGS = "settings"

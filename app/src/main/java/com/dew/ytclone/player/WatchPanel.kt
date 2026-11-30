@@ -13,6 +13,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.*
@@ -77,6 +79,7 @@ private fun setFullscreenWindow(ctx: android.content.Context, on: Boolean) {
         ctrl.hide(WindowInsetsCompat.Type.systemBars())
     } else {
         ctrl.show(WindowInsetsCompat.Type.systemBars())
+        resetBrightness(ctx)
         act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         act.window.decorView.postDelayed({ act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }, 1200)
     }
@@ -100,6 +103,9 @@ private fun ExpandedPage(video: VideoItem, expanded: Boolean) {
     val error by PlayerController.error.collectAsState()
     val loggedIn by AuthStore.loggedIn.collectAsState()
     val d = details?.takeIf { it.id == video.id }
+    // native playback failed for good (after its internal fallbacks): pause ExoPlayer, the web player takes over
+    val webFallback = error != null && !loading
+    LaunchedEffect(webFallback) { if (webFallback) PlayerController.pause() }
 
     LaunchedEffect(expanded) { if (expanded) dragY = 0f else fullscreenFlag = false }
     var wasFullscreen by remember { mutableStateOf(false) }
@@ -135,7 +141,15 @@ private fun ExpandedPage(video: VideoItem, expanded: Boolean) {
                 .graphicsLayer { translationY = dragY.coerceAtLeast(0f) }
         ) {
             val controls: @Composable () -> Unit = {
-                PlayerControls(
+                if (webFallback) {
+                    Box(Modifier.fillMaxSize()) {
+                        WebFallbackPlayer(video.id, isShort = false, modifier = Modifier.fillMaxSize())
+                        // keep a way back out of the page
+                        IconButton(onClick = { if (fullscreen) fullscreenFlag = false else Watch.minimize() }, modifier = Modifier.align(Alignment.TopStart)) {
+                            Icon(if (fillPlayer) Icons.AutoMirrored.Filled.ArrowBack else Icons.Filled.KeyboardArrowDown, "Minimize", tint = Color.White)
+                        }
+                    }
+                } else PlayerControls(
                     fullscreen = fillPlayer,
                     onMinimize = { if (fullscreen) fullscreenFlag = false else Watch.minimize() },
                     onSettings = { showSettings = true },
@@ -145,13 +159,6 @@ private fun ExpandedPage(video: VideoItem, expanded: Boolean) {
                         if (dragY > with(density) { 120.dp.toPx() }) Watch.minimize() else dragY = 0f
                     },
                 )
-                if (error != null && !loading) {
-                    Column(Modifier.fillMaxSize().background(Color(0xCC000000)), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                        Text(error ?: "", color = Color.White, fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 24.dp))
-                        Spacer(Modifier.height(8.dp))
-                        OutlinedButton(onClick = { PlayerController.retry() }, shape = androidx.compose.foundation.shape.RoundedCornerShape(50)) { Text("Retry", color = YT.Blue) }
-                    }
-                }
             }
 
             if (fillPlayer) {

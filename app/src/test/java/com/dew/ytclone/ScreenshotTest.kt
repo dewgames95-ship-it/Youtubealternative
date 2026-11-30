@@ -35,6 +35,9 @@ class ScreenshotTest {
         rule.setContent { YTTheme { AppRoot() } }
         val nav = Navigator.last!!
         shot("01_home", 15)
+        rule.runOnUiThread { nav.nav.navigate("subscriptions") }
+        shot("01b_subscriptions", 8)
+        rule.runOnUiThread { nav.nav.navigate("home") }
         rule.runOnUiThread { nav.search("cloudflare kya hai kaise use kare") }
         shot("02_search", 15)
         rule.runOnUiThread { nav.back(); nav.nav.navigate("you") }

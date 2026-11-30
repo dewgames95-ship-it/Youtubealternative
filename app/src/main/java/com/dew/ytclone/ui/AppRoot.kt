@@ -1,24 +1,22 @@
 package com.dew.ytclone.ui
 
-import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.outlined.AddCircleOutline
+import androidx.compose.material.icons.filled.Subscriptions
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.LiveTv
-import androidx.compose.material.icons.outlined.Upload
-import androidx.compose.material.icons.outlined.VideoCall
+import androidx.compose.material.icons.outlined.Subscriptions
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.border
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavType
@@ -82,6 +80,8 @@ fun AppRoot() {
                     composable("${Routes.SHORTS}?id={id}", arguments = listOf(navArgument("id") { type = NavType.StringType; nullable = true })) {
                         ShortsScreen(it.arguments?.getString("id"))
                     }
+                    composable(Routes.SUBSCRIPTIONS) { SubscriptionsScreen() }
+                    composable("channels") { SubscribedChannelsScreen() }
                     composable(Routes.YOU) { YouScreen() }
                     composable("search?q={q}", arguments = listOf(navArgument("q") { type = NavType.StringType; nullable = true })) {
                         SearchScreen(it.arguments?.getString("q"))
@@ -99,14 +99,11 @@ fun AppRoot() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun BottomBar(navigator: Navigator) {
     val entry by navigator.nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route.orEmpty()
     val account by Session.account.collectAsState()
-    var createOpen by remember { mutableStateOf(false) }
-    val ctx = LocalContext.current
 
     fun go(r: String) {
         Watch.minimize()
@@ -120,41 +117,37 @@ private fun BottomBar(navigator: Navigator) {
         HorizontalDivider(color = YT.Divider.copy(alpha = 0.4f), thickness = 0.5.dp)
         Row(
             Modifier.fillMaxWidth().navigationBarsPadding().height(BottomBarHeight),
-            horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            NavIcon(if (route == Routes.HOME) Icons.Filled.Home else Icons.Outlined.Home) { go(Routes.HOME) }
-            Box(Modifier.weight(1f).fillMaxHeight().clickable { go(Routes.SHORTS) }, contentAlignment = Alignment.Center) {
-                Icon(painterResource(R.drawable.ic_shorts_outline), null, tint = YT.Text, modifier = Modifier.size(28.dp))
+            val home = route == Routes.HOME
+            val shorts = route.startsWith(Routes.SHORTS)
+            val subs = route == Routes.SUBSCRIPTIONS
+            val you = route == Routes.YOU
+            NavItem("Home", home, { go(Routes.HOME) }) {
+                Icon(if (home) Icons.Filled.Home else Icons.Outlined.Home, null, tint = YT.Text, modifier = Modifier.size(24.dp))
             }
-            NavIcon(Icons.Outlined.AddCircleOutline) { createOpen = true }
-            Box(Modifier.weight(1f).fillMaxHeight().clickable { go(Routes.YOU) }, contentAlignment = Alignment.Center) {
-                Avatar(account?.avatar, 30.dp, account?.name ?: "Y",
-                    if (route == Routes.YOU) Modifier.border(2.dp, YT.Text, androidx.compose.foundation.shape.CircleShape) else Modifier)
+            NavItem("Shorts", shorts, { go(Routes.SHORTS) }) {
+                Icon(painterResource(if (shorts) R.drawable.ic_shorts_filled else R.drawable.ic_shorts_outline), null, tint = YT.Text, modifier = Modifier.size(24.dp))
             }
-        }
-    }
-
-    if (createOpen) ModalBottomSheet(onDismissRequest = { createOpen = false }, containerColor = YT.Surface) {
-        Text("Create", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-        listOf(
-            Triple(Icons.Outlined.Upload, "Upload a video", "https://studio.youtube.com"),
-            Triple(Icons.Outlined.VideoCall, "Create a Short", "https://www.youtube.com/upload"),
-            Triple(Icons.Outlined.LiveTv, "Go live", "https://studio.youtube.com/channel/UC/livestreaming"),
-        ).forEach { (icon, label, url) ->
-            Row(Modifier.fillMaxWidth().clickable {
-                createOpen = false
-                ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-            }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(icon, null, tint = YT.Text); Spacer(Modifier.width(16.dp)); Text(label)
+            NavItem("Subscriptions", subs, { go(Routes.SUBSCRIPTIONS) }) {
+                Icon(if (subs) Icons.Filled.Subscriptions else Icons.Outlined.Subscriptions, null, tint = YT.Text, modifier = Modifier.size(24.dp))
+            }
+            NavItem("You", you, { go(Routes.YOU) }) {
+                Avatar(account?.avatar, 24.dp, account?.name ?: "Y",
+                    if (you) Modifier.border(1.5.dp, YT.Text, CircleShape) else Modifier)
             }
         }
-        Spacer(Modifier.height(24.dp))
     }
 }
 
 @Composable
-private fun RowScope.NavIcon(icon: ImageVector, onClick: () -> Unit) {
-    Box(Modifier.weight(1f).fillMaxHeight().clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        Icon(icon, null, tint = YT.Text, modifier = Modifier.size(28.dp))
+private fun RowScope.NavItem(label: String, selected: Boolean, onClick: () -> Unit, icon: @Composable () -> Unit) {
+    Column(
+        Modifier.weight(1f).fillMaxHeight().clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+    ) {
+        icon()
+        Spacer(Modifier.height(3.dp))
+        Text(label, color = YT.Text, fontSize = 10.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
     }
 }

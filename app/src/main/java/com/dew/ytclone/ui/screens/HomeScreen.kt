@@ -42,13 +42,10 @@ import com.dew.ytclone.ui.components.FeedItemView
 import com.dew.ytclone.ui.components.PagedColumn
 import com.dew.ytclone.ui.screens.home.HomeChips
 import com.dew.ytclone.ui.screens.home.HomeStore
-import com.dew.ytclone.ui.screens.home.HomeTabs
-import com.dew.ytclone.ui.screens.home.SignInPrompt
 import com.dew.ytclone.ui.theme.YT
 import kotlin.math.roundToInt
 
-private val TopBarHeight = 56.dp
-private val TabSelectedBg = Color(0xFF30262A)
+internal val TopBarHeight = 56.dp
 
 @Composable
 fun HomeScreen() {
@@ -61,14 +58,11 @@ fun HomeScreen() {
         HomeStore.loggedInSeen = loggedIn
     }
 
-    val tab = HomeStore.tab
+    val tab = 0
     val chip = HomeStore.chip
 
     // unread notification badge
-    LaunchedEffect(loggedIn) {
-        HomeStore.unread = if (!loggedIn) 0 else
-            runCatching { Repository.notifications(null).items.count { it.unread } }.getOrDefault(HomeStore.unread)
-    }
+    UnreadEffect(loggedIn)
 
     // top bar hide-on-scroll
     val barMaxPx = with(LocalDensity.current) { TopBarHeight.toPx() }
@@ -98,21 +92,25 @@ fun HomeScreen() {
                 onBell = { nav.notifications() }, onSearch = { nav.search() },
             )
         }
-        HomeTabsRow(tab) { HomeStore.tab = it }
-        if (tab == 0) ChipRow(HomeChips, chip, { HomeStore.chip = it })
+        ChipRow(HomeChips, chip, { HomeStore.chip = it })
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (tab == 1 && !loggedIn) {
-                SignInPrompt("Sign in to see updates from your subscriptions", onSignIn = { nav.login() })
-            } else {
-                FeedPane(HomeStore.feedKey(tab, chip), isSubs = tab == 1)
-            }
+            FeedPane(HomeStore.feedKey(tab, chip), isSubs = false)
         }
     }
 }
 
+/** Loads the unread notification count (bell badge) into [HomeStore.unread]. */
 @Composable
-private fun FeedPane(key: String, isSubs: Boolean) {
+internal fun UnreadEffect(loggedIn: Boolean) {
+    LaunchedEffect(loggedIn) {
+        HomeStore.unread = if (!loggedIn) 0 else
+            runCatching { Repository.notifications(null).items.count { it.unread } }.getOrDefault(HomeStore.unread)
+    }
+}
+
+@Composable
+internal fun FeedPane(key: String, isSubs: Boolean) {
     val state = remember(key) { HomeStore.feed(key) }
     val listState = remember(key) { HomeStore.list(key) }
     LaunchedEffect(state) { if (state.items.isEmpty() || state.error != null) state.loadMore() }
@@ -125,7 +123,7 @@ private fun FeedPane(key: String, isSubs: Boolean) {
 }
 
 @Composable
-private fun HomeTopBar(unread: Int, loggedIn: Boolean, onBell: () -> Unit, onSearch: () -> Unit) {
+internal fun HomeTopBar(unread: Int, loggedIn: Boolean, onBell: () -> Unit, onSearch: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().height(TopBarHeight).background(YT.Bg).padding(start = 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -152,31 +150,9 @@ private fun HomeTopBar(unread: Int, loggedIn: Boolean, onBell: () -> Unit, onSea
     }
 }
 
-@Composable
-private fun HomeTabsRow(selected: Int, onSelect: (Int) -> Unit) {
-    LazyRow(
-        Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        items(HomeTabs.size) { i ->
-            val sel = i == selected
-            Text(
-                HomeTabs[i], color = if (sel) Color.White else YT.TextSecondary,
-                fontSize = 16.sp, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium,
-                modifier = Modifier.clip(RoundedCornerShape(50))
-                    .background(if (sel) TabSelectedBg else Color.Transparent)
-                    .clickable { onSelect(i) }
-                    .padding(horizontal = 14.dp, vertical = 7.dp)
-            )
-        }
-    }
-}
-
 /** Horizontal strip of subscribed channels on top of the Subs feed. */
 @Composable
-private fun SubsStrip() {
+internal fun SubsStrip(onAll: () -> Unit = {}) {
     val nav = LocalNavigator.current
     val loggedIn by AuthStore.loggedIn.collectAsState()
     LaunchedEffect(loggedIn) {
@@ -191,7 +167,7 @@ private fun SubsStrip() {
     ) {
         items(subs, key = { it.id }) { c -> SubAvatar(c) { nav.channel(c.id) } }
         item(key = "all") {
-            Box(Modifier.height(64.dp).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.height(64.dp).clickable(onClick = onAll).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
                 Text("All", color = YT.Blue, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             }
         }

@@ -118,7 +118,7 @@ fun VideoCard(v: VideoItem, onMore: (() -> Unit)? = null) {
                 Modifier.clickable(enabled = v.channelId != null) { v.channelId?.let { nav.channel(it) } })
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(v.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(v.title, style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp, lineHeight = 20.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(listOf(v.channelName, v.meta).filter { it.isNotBlank() }.joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
@@ -202,12 +202,15 @@ fun ShortsShelfRow(title: String, shorts: List<VideoItem>) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
             Icon(androidx.compose.ui.res.painterResource(com.dew.ytclone.R.drawable.ic_shorts), null, tint = YT.Red, modifier = Modifier.size(24.dp))
             Spacer(Modifier.width(8.dp))
-            Text(title, style = MaterialTheme.typography.titleLarge)
+            Text(title.ifBlank { "Shorts" }, style = MaterialTheme.typography.titleLarge)
         }
-        LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(shorts, key = { it.id }) { ShortCard(it, Modifier.width(170.dp)) }
+        // 2-column grid of tall cards
+        shorts.take(4).chunked(2).forEach { row ->
+            Row(Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { ShortCard(it, Modifier.weight(1f)) }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
+            }
         }
-        Spacer(Modifier.height(8.dp))
     }
 }
 

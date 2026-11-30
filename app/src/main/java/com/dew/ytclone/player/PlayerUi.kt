@@ -139,6 +139,13 @@ fun PlayerControls(
     LaunchedEffect(seekTotal, seekSide) {
         if (seekSide != 0) { delay(700); seekSide = 0; seekTotal = 0 }
     }
+    // fullscreen only: vertical drag left = brightness, right = volume
+    val ctx = LocalContext.current
+    var hudKind by remember { mutableIntStateOf(0) } // 0 none, 1 brightness, 2 volume
+    var hudValue by remember { mutableFloatStateOf(0f) }
+    var hudTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(hudTick) { if (hudTick > 0) { delay(600); hudKind = 0 } }
+    DisposableEffect(fullscreen) { onDispose { if (fullscreen) resetBrightness(ctx) } }
     val ended = duration > 0 && position >= duration - 300 && !isPlaying && !buffering
     val live = details?.isLive == true
 
@@ -156,7 +163,25 @@ fun PlayerControls(
                 )
             }
             .then(
-                if (onDragDown != null) Modifier.pointerInput(Unit) {
+                if (fullscreen) Modifier.pointerInput(Unit) {
+                    var kind = 0
+                    var value = 0f
+                    detectVerticalDragGestures(
+                        onDragStart = { o ->
+                            kind = if (o.x < size.width / 2) 1 else 2
+                            value = if (kind == 1) currentBrightness(ctx) else currentVolume(ctx)
+                            hudKind = kind; hudValue = value
+                        },
+                        onDragEnd = { hudTick++ },
+                        onDragCancel = { hudTick++ },
+                        onVerticalDrag = { c, dy ->
+                            c.consume()
+                            value = (value - dy / size.height * 1.3f).coerceIn(if (kind == 1) 0.01f else 0f, 1f)
+                            if (kind == 1) setBrightness(ctx, value) else setVolume(ctx, value)
+                            hudKind = kind; hudValue = value
+                        },
+                    )
+                } else if (onDragDown != null) Modifier.pointerInput(Unit) {
                     detectVerticalDragGestures(
                         onDragEnd = { onDragEnd?.invoke() },
                         onDragCancel = { onDragEnd?.invoke() },
@@ -241,6 +266,23 @@ fun PlayerControls(
             }
         }
 
+        if (fullscreen && hudKind != 0) {
+            Column(
+                Modifier.align(Alignment.Center).width(150.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
+                    .background(Color(0xCC1F1F1F)).padding(horizontal = 16.dp, vertical = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Icon(
+                    if (hudKind == 1) Icons.Filled.BrightnessMedium else if (hudValue <= 0f) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
+                    null, tint = Color.White, modifier = Modifier.size(28.dp)
+                )
+                Spacer(Modifier.height(10.dp))
+                Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(Color(0x55FFFFFF))) {
+                    Box(Modifier.fillMaxWidth(hudValue.coerceIn(0f, 1f)).fillMaxHeight().background(Color.White))
+                }
+            }
+        }
+
         if (loading || buffering) Box(Modifier.align(Alignment.Center)) { Loading(Modifier.size(48.dp)) }
 
         // thin progress when controls are hidden
@@ -250,6 +292,46 @@ fun PlayerControls(
             }
         }
     }
+}
+
+private fun currentBrightness(ctx: android.content.Context): Float {
+    val act = ctx.findActivity() ?: return 0.5f
+    val b = act.window.attributes.screenBrightness
+    if (b >= 0f) return b
+    return runCatching {
+        android.provider.Settings.System.getInt(ctx.contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS) / 255f
+    }.getOrDefault(0.5f).coerceIn(0.01f, 1f)
+}
+
+private fun setBrightness(ctx: android.content.Context, v: Float) {
+    val act = ctx.findActivity() ?: return
+    val lp = act.window.attributes
+    lp.screenBrightness = v.coerceIn(0.01f, 1f)
+    act.window.attributes = lp
+}
+
+/** Back to the system brightness (undo the per-window override). */
+fun resetBrightness(ctx: android.content.Context) {
+    val act = ctx.findActivity() ?: return
+    val lp = act.window.attributes
+    if (lp.screenBrightness != android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE) {
+        lp.screenBrightness = android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        act.window.attributes = lp
+    }
+}
+
+private fun audio(ctx: android.content.Context) = ctx.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+
+private fun currentVolume(ctx: android.content.Context): Float {
+    val am = audio(ctx)
+    val max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+    return am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).toFloat() / max
+}
+
+private fun setVolume(ctx: android.content.Context, v: Float) {
+    val am = audio(ctx)
+    val max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
+    am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, Math.round(v * max), 0)
 }
 
 private val speeds = listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)

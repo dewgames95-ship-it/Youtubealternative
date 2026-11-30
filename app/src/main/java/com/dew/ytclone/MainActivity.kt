@@ -7,15 +7,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
 import com.dew.ytclone.ui.theme.YTTheme
-import com.dew.ytclone.update.UpdateDialog
 import com.dew.ytclone.update.UpdateManager
-import com.dew.ytclone.web.YouTubeWeb
-import com.dew.ytclone.web.YouTubeWebScreen
+import com.dew.ytclone.ui.AppRoot
+import com.dew.ytclone.ui.DeepLinks
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -31,10 +27,7 @@ class MainActivity : ComponentActivity() {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1) // background-play + update notifications
         setContent {
             YTTheme {
-                Box(Modifier.fillMaxSize()) {
-                    YouTubeWebScreen()
-                    UpdateDialog()
-                }
+                AppRoot()
             }
         }
     }
@@ -48,12 +41,6 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         lifecycleScope.launch { UpdateManager.check() }
     }
-
-    // NOTE: WebView.onPause() is intentionally never called so audio keeps playing in the background.
-
-    // Background play: tell the page it is hidden so it resumes if Android pauses the video. No picture-in-picture.
-    override fun onStop() { super.onStop(); YouTubeWeb.setBackground(true) }
-    override fun onStart() { super.onStart(); YouTubeWeb.setBackground(false) }
 
     /** Shows "Updated to vX" once after an in-app update. */
     private fun welcomeAfterUpdate() {
@@ -71,6 +58,6 @@ class MainActivity : ComponentActivity() {
             Intent.ACTION_SEND -> i.getStringExtra(Intent.EXTRA_TEXT)?.let { Regex("https?://\\S+").find(it)?.value }
             else -> null
         }
-        if (url != null) YouTubeWeb.open(url)
+        if (url != null) DeepLinks.pending.value = url
     }
 }
