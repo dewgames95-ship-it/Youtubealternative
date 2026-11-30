@@ -203,7 +203,8 @@ class Parser {
             val avatar = thumb(findObject(meta?.optJSONObject("image"), "avatarViewModel")?.optJSONObject("image"))
             val chId = findString(meta?.optJSONObject("image"), "browseId") ?: findString(rows, "browseId")
             return when {
-                type.contains("PLAYLIST") || type.contains("PODCAST") -> {
+                type.contains("PLAYLIST") || type.contains("PODCAST") || type.contains("ALBUM") || type.contains("MIX") ||
+                    id.length != 11 || badgeTxt?.let { Regex("\\d+ (songs|videos|episodes)").containsMatchIn(it) } == true -> {
                     val cover = thumb(findObject(img, "thumbnailViewModel")?.optJSONObject("image"))
                     FeedItem.Playlist(PlaylistItem(id, title, cover, badgeTxt, parts.firstOrNull(), parts.getOrNull(1)))
                 }
