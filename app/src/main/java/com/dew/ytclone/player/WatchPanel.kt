@@ -1,8 +1,232 @@
 package com.dew.ytclone.player
 
-import androidx.compose.runtime.Composable
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import com.dew.ytclone.data.Repository
+import com.dew.ytclone.data.auth.AuthStore
+import com.dew.ytclone.data.model.VideoItem
+import com.dew.ytclone.ui.components.ErrorView
+import com.dew.ytclone.ui.components.FeedItemView
+import com.dew.ytclone.ui.components.PagedState
+import com.dew.ytclone.ui.theme.YT
 
-// STUB – replaced by the player implementation
+/**
+ * Overlay on top of the app scaffold: expanded watch page or mini player (same ExoPlayer instance).
+ */
 @Composable
-fun WatchPanel(bottomBarHeight: Dp) {}
+fun WatchPanel(bottomBarHeight: Dp) {
+    val current by Watch.current.collectAsState()
+    val expanded by Watch.expanded.collectAsState()
+    val inPip by PlayerUiState.inPip.collectAsState()
+    val shortsActive by PlayerUiState.shortsActive.collectAsState()
+
+    // load / stop the player whenever the video changes
+    LaunchedEffect(current?.id) {
+        val v = current
+        if (v != null) PlayerController.load(v)
+        else if (PlayerController.currentId.value != null) PlayerController.stop()
+    }
+
+    val v = current ?: return
+
+    if (inPip) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) { VideoSurface(Modifier.fillMaxSize()) }
+        return
+    }
+
+    ExpandedPage(v, expanded)
+    if (!expanded && !shortsActive) MiniPlayer(v, bottomBarHeight)
+}
+
+private fun setFullscreenWindow(ctx: android.content.Context, on: Boolean) {
+    val act = ctx.findActivity() ?: return
+    val ctrl = WindowCompat.getInsetsController(act.window, act.window.decorView)
+    if (on) {
+        act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        ctrl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        ctrl.hide(WindowInsetsCompat.Type.systemBars())
+    } else {
+        ctrl.show(WindowInsetsCompat.Type.systemBars())
+        act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        act.window.decorView.postDelayed({ act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }, 1200)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ExpandedPage(video: VideoItem, expanded: Boolean) {
+    val ctx = LocalContext.current
+    val density = LocalDensity.current
+    val config = LocalConfiguration.current
+    var fullscreenFlag by remember { mutableStateOf(false) }
+    val fullscreen = fullscreenFlag && expanded
+    var dragY by remember { mutableFloatStateOf(0f) }
+    var showSettings by remember { mutableStateOf(false) }
+    var showDesc by remember { mutableStateOf(false) }
+    var showComments by remember { mutableStateOf(false) }
+
+    val details by PlayerController.details.collectAsState()
+    val loading by PlayerController.loading.collectAsState()
+    val error by PlayerController.error.collectAsState()
+    val loggedIn by AuthStore.loggedIn.collectAsState()
+    val d = details?.takeIf { it.id == video.id }
+
+    LaunchedEffect(expanded) { if (expanded) dragY = 0f else fullscreenFlag = false }
+    var wasFullscreen by remember { mutableStateOf(false) }
+    LaunchedEffect(fullscreen) {
+        if (fullscreen || wasFullscreen) setFullscreenWindow(ctx, fullscreen)
+        wasFullscreen = fullscreen
+    }
+    DisposableEffect(Unit) { onDispose { if (wasFullscreen) setFullscreenWindow(ctx, false) } }
+
+    BackHandler(enabled = expanded) { if (fullscreen) fullscreenFlag = false else Watch.minimize() }
+
+    val acts = remember(video.id) { WatchActions(video.id) }
+    LaunchedEffect(video.id, loggedIn) {
+        acts.liked = false; acts.subscribed = false
+        if (loggedIn) {
+            val (l, s) = Repository.watchState(video.id)
+            acts.liked = l; acts.subscribed = s
+        }
+    }
+    val comments = remember(video.id) { PagedState { next -> Repository.comments(video.id, next) } }
+    LaunchedEffect(d?.id) { if (d != null && comments.items.isEmpty()) comments.loadMore() }
+
+    val landscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val fillPlayer = fullscreen || (landscape && expanded)
+
+    AnimatedVisibility(
+        visible = expanded,
+        enter = slideInVertically { it },
+        exit = slideOutVertically { it },
+    ) {
+        Column(
+            Modifier.fillMaxSize().background(YT.Bg)
+                .graphicsLayer { translationY = dragY.coerceAtLeast(0f) }
+        ) {
+            val controls: @Composable () -> Unit = {
+                PlayerControls(
+                    fullscreen = fillPlayer,
+                    onMinimize = { if (fullscreen) fullscreenFlag = false else Watch.minimize() },
+                    onSettings = { showSettings = true },
+                    onToggleFullscreen = { fullscreenFlag = !fullscreen },
+                    onDragDown = if (fillPlayer) null else { dy -> dragY += dy },
+                    onDragEnd = {
+                        if (dragY > with(density) { 120.dp.toPx() }) Watch.minimize() else dragY = 0f
+                    },
+                )
+                if (error != null && !loading) {
+                    Column(Modifier.fillMaxSize().background(Color(0xCC000000)), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                        Text(error ?: "", color = Color.White, fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 24.dp))
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(onClick = { PlayerController.retry() }, shape = androidx.compose.foundation.shape.RoundedCornerShape(50)) { Text("Retry", color = YT.Blue) }
+                    }
+                }
+            }
+
+            if (fillPlayer) {
+                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                    VideoSurface(Modifier.fillMaxSize())
+                    controls()
+                }
+            } else {
+                Box(Modifier.fillMaxWidth().background(Color.Black).statusBarsPadding()) {
+                    Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+                        VideoSurface(Modifier.fillMaxSize())
+                        controls()
+                    }
+                }
+                LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
+                    item { TitleBlock(video, d) { showDesc = true } }
+                    item { ChannelBar(video, d, acts) }
+                    item { ActionRow(video, d, acts) }
+                    item { CommentsCard(d, comments) { showComments = true } }
+                    item { HorizontalDivider(color = YT.Divider.copy(alpha = 0.5f), modifier = Modifier.padding(top = 8.dp, bottom = 8.dp)) }
+                    when {
+                        d != null -> items(d.related.size) { FeedItemView(d.related[it]) }
+                        error != null && !loading -> item { ErrorView(error ?: "", { PlayerController.retry() }) }
+                        else -> item { com.dew.ytclone.ui.components.Loading() }
+                    }
+                }
+            }
+        }
+    }
+
+    if (expanded) {
+        if (showSettings) PlayerSettingsSheet { showSettings = false }
+        if (showDesc) DescriptionSheet(video, d) { showDesc = false }
+        if (showComments) CommentsSheet(video.id, comments) { showComments = false }
+    }
+}
+
+@Composable
+private fun MiniPlayer(video: VideoItem, bottomBarHeight: Dp) {
+    val details by PlayerController.details.collectAsState()
+    val isPlaying by PlayerController.isPlaying.collectAsState()
+    val loading by PlayerController.loading.collectAsState()
+    val position by PlayerController.position.collectAsState()
+    val duration by PlayerController.duration.collectAsState()
+    val d = details?.takeIf { it.id == video.id }
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+    Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier.align(Alignment.BottomCenter).padding(bottom = bottomBarHeight + navBottom)
+                .fillMaxWidth().height(64.dp).background(YT.Surface)
+                .clickable { Watch.expand() }
+        ) {
+            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.width(114.dp).fillMaxHeight().background(Color.Black)) {
+                    VideoSurface(Modifier.fillMaxSize())
+                    if (loading) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = YT.Red, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
+                    }
+                    Box(Modifier.fillMaxSize().clickable { Watch.expand() })
+                }
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                    Text(d?.title?.ifBlank { null } ?: video.title, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = YT.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(d?.channelName?.ifBlank { null } ?: video.channelName, fontSize = 12.sp, color = YT.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                IconButton(onClick = { PlayerController.togglePlay() }) {
+                    Icon(if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, "Play/Pause", tint = YT.Text, modifier = Modifier.size(28.dp))
+                }
+                IconButton(onClick = { PlayerController.stop(); Watch.close() }) {
+                    Icon(Icons.Filled.Close, "Close", tint = YT.Text, modifier = Modifier.size(24.dp))
+                }
+            }
+            if (duration > 0) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(2.dp).background(Color(0x33FFFFFF))) {
+                Box(Modifier.fillMaxWidth((position.toFloat() / duration).coerceIn(0f, 1f)).fillMaxHeight().background(YT.Red))
+            }
+        }
+    }
+}

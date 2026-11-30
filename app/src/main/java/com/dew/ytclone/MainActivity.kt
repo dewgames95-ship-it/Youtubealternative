@@ -7,6 +7,8 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.lifecycleScope
+import com.dew.ytclone.player.PlayerUiState
+import com.dew.ytclone.player.tryEnterPip
 import com.dew.ytclone.ui.AppRoot
 import com.dew.ytclone.ui.DeepLinks
 import com.dew.ytclone.ui.theme.YTTheme
@@ -21,12 +23,18 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         handleIntent(intent)
+        addOnPictureInPictureModeChangedListener { PlayerUiState.inPip.value = it.isInPictureInPictureMode }
         setContent { YTTheme { AppRoot() } }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIntent(intent)
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        tryEnterPip(this)
     }
 
     override fun onResume() {
