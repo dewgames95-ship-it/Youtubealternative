@@ -133,3 +133,25 @@ class InstallReceiver : BroadcastReceiver() {
         }
     }
 }
+
+/** Fired by Android right after this app was updated: show a "tap to open" notification (the old process was killed by the install). */
+class UpdatedReceiver : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent) {
+        if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        val nm = ctx.getSystemService(android.app.NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel("updates") == null)
+            nm.createNotificationChannel(android.app.NotificationChannel("updates", "App updates", android.app.NotificationManager.IMPORTANCE_HIGH))
+        val open = PendingIntent.getActivity(ctx, 0,
+            Intent(ctx, com.dew.ytclone.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
+        val n = androidx.core.app.NotificationCompat.Builder(ctx, "updates")
+            .setSmallIcon(com.dew.ytclone.R.drawable.ic_shorts)
+            .setContentTitle("YouTube updated to v${BuildConfig.VERSION_NAME} ✅")
+            .setContentText("Tap to open")
+            .setContentIntent(open).setAutoCancel(true)
+            .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
+            .build()
+        runCatching { nm.notify(99, n) }
+        // also try to reopen the app directly (allowed on some Android versions)
+        runCatching { ctx.startActivity(Intent(ctx, com.dew.ytclone.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
+}

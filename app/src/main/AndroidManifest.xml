@@ -63,6 +63,11 @@
             android:foregroundServiceType="mediaPlayback" />
 
         <receiver android:name=".update.InstallReceiver" android:exported="false" />
+        <receiver android:name=".update.UpdatedReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <provider
             android:name="androidx.core.content.FileProvider"

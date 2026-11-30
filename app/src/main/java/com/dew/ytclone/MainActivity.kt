@@ -29,6 +29,9 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(0xFF0F0F0F.toInt()),
         )
         handleIntent(intent)
+        welcomeAfterUpdate()
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1) // background-play + update notifications
         setContent {
             YTTheme {
                 Box(Modifier.fillMaxSize()) {
@@ -63,6 +66,16 @@ class MainActivity : ComponentActivity() {
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         YouTubeWeb.setPip(isInPictureInPictureMode)
+    }
+
+    /** Shows "Updated to vX" once after an in-app update. */
+    private fun welcomeAfterUpdate() {
+        val sp = getSharedPreferences("app", MODE_PRIVATE)
+        val last = sp.getInt("lastVersion", 0)
+        if (last != 0 && last < BuildConfig.VERSION_CODE)
+            android.widget.Toast.makeText(this, "Updated to v${BuildConfig.VERSION_NAME} ✅", android.widget.Toast.LENGTH_LONG).show()
+        sp.edit().putInt("lastVersion", BuildConfig.VERSION_CODE).apply()
+        getSystemService(android.app.NotificationManager::class.java).cancel(99)
     }
 
     private fun handleIntent(i: Intent?) {

@@ -42,7 +42,7 @@ fun UpdateDialog() {
                         Text("Downloading ${(s.progress * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
                     }
                     is UpdateState.Failed -> { Spacer(Modifier.height(8.dp)); Text(s.error, color = YT.Red) }
-                    is UpdateState.ReadyToInstall -> { Spacer(Modifier.height(8.dp)); Text("Ready to install", style = MaterialTheme.typography.bodySmall) }
+                    is UpdateState.ReadyToInstall -> { Spacer(Modifier.height(8.dp)); Text("Tap Install. The app will close while updating, then reopen it (a notification will appear).", style = MaterialTheme.typography.bodySmall) }
                     else -> Unit
                 }
             }
