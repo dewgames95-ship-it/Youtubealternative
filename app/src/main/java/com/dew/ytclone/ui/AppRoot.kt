@@ -77,7 +77,7 @@ fun AppRoot() {
                 containerColor = YT.Bg,
                 bottomBar = { BottomBar(navigator) },
             ) { pad ->
-                NavHost(nav, Routes.HOME, Modifier.padding(pad)) {
+                NavHost(nav, Routes.HOME, Modifier.padding(pad).consumeWindowInsets(pad)) {
                     composable(Routes.HOME) { HomeScreen() }
                     composable("${Routes.SHORTS}?id={id}", arguments = listOf(navArgument("id") { type = NavType.StringType; nullable = true })) {
                         ShortsScreen(it.arguments?.getString("id"))

@@ -27,5 +27,8 @@ object Prefs {
         get() = (sp.getString("search_history", "") ?: "").split('\n').filter { it.isNotBlank() }
         set(v) { sp.edit().putString("search_history", v.joinToString("\n")).apply() }
 
-    fun clearSearchHistory() { sp.edit().remove("search_history").apply() }
+    fun clearSearchHistory() {
+        sp.edit().remove("search_history").apply()
+        App.instance.getSharedPreferences("search_history", Context.MODE_PRIVATE).edit().clear().apply()
+    }
 }

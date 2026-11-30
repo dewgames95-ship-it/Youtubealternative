@@ -65,7 +65,7 @@ object PlayerController {
     val buffered: StateFlow<Long> = _buffered
     private val _duration = MutableStateFlow(0L)
     val duration: StateFlow<Long> = _duration
-    private val _quality = MutableStateFlow(720)
+    private val _quality = MutableStateFlow(com.dew.ytclone.data.Prefs.defaultQuality.toIntOrNull() ?: 720)
     val quality: StateFlow<Int> = _quality
     private val _qualities = MutableStateFlow<List<Int>>(emptyList())
     val qualities: StateFlow<List<Int>> = _qualities
@@ -139,8 +139,16 @@ object PlayerController {
         load(VideoItem(id = id, title = ""))
     }
 
-    private fun httpFactory() = DefaultHttpDataSource.Factory()
-        .setUserAgent(Http.UA).setAllowCrossProtocolRedirects(true)
+    /** Stream URLs are bound to the InnerTube client that produced them; use that client's User-Agent (as NewPipe does). */
+    private fun uaFor(url: String): String = runCatching {
+        if (org.schabi.newpipe.extractor.services.youtube.YoutubeParsingHelper.isVisionOsStreamingUrl(url))
+            org.schabi.newpipe.extractor.services.youtube.YoutubeParsingHelper.getVisionOsUserAgent(
+                org.schabi.newpipe.extractor.localization.Localization("en", "IN"))
+        else null
+    }.getOrNull() ?: Http.UA
+
+    private fun httpFactory(url: String = "") = DefaultHttpDataSource.Factory()
+        .setUserAgent(uaFor(url)).setAllowCrossProtocolRedirects(true)
         .setConnectTimeoutMs(15_000).setReadTimeoutMs(20_000)
 
     private fun pickVideo(d: StreamDetails, wanted: Int, videoOnly: Boolean): StreamOption? {
@@ -173,7 +181,7 @@ object PlayerController {
      */
     fun buildSource(d: StreamDetails, wanted: Int, startStep: Int = 0): Built? {
         val http = httpFactory()
-        val prog = ProgressiveMediaSource.Factory(http)
+        fun prog(url: String) = ProgressiveMediaSource.Factory(httpFactory(url))
         var step = startStep
         if (step == 0) {
             if (d.isLive && d.hlsUrl != null) {
@@ -184,8 +192,8 @@ object PlayerController {
             if (v != null && a != null) {
                 return Built(
                     MergingMediaSource(
-                        prog.createMediaSource(mediaItem(d, v.url)),
-                        prog.createMediaSource(mediaItem(d, a.url)),
+                        prog(v.url).createMediaSource(mediaItem(d, v.url)),
+                        prog(a.url).createMediaSource(mediaItem(d, a.url)),
                     ), 0, v.height
                 )
             }
@@ -193,12 +201,12 @@ object PlayerController {
         }
         if (step == 1) {
             val m = pickVideo(d, wanted, videoOnly = false)
-            if (m != null) return Built(prog.createMediaSource(mediaItem(d, m.url)), 1, m.height)
+            if (m != null) return Built(prog(m.url).createMediaSource(mediaItem(d, m.url)), 1, m.height)
             step = 2
         }
         val hls = d.hlsUrl
         if (hls != null) return Built(HlsMediaSource.Factory(http).createMediaSource(mediaItem(d, hls)), 2, 0)
-        return d.audioStreams.maxByOrNull { it.bitrate }?.let { Built(prog.createMediaSource(mediaItem(d, it.url)), 2, 0) }
+        return d.audioStreams.maxByOrNull { it.bitrate }?.let { Built(prog(it.url).createMediaSource(mediaItem(d, it.url)), 2, 0) }
     }
 
     private fun prepare(d: StreamDetails, startMs: Long, autoPlay: Boolean) {
