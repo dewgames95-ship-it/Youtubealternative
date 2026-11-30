@@ -90,6 +90,7 @@ dependencies {
     implementation("io.coil-kt.coil3:coil-compose:3.3.0")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.3.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("androidx.webkit:webkit:1.13.0")
 
     implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.1")
 

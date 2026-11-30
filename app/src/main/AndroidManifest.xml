@@ -57,6 +57,11 @@
             </intent-filter>
         </service>
 
+        <service
+            android:name=".web.BackgroundPlayService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
         <receiver android:name=".update.InstallReceiver" android:exported="false" />
 
         <provider

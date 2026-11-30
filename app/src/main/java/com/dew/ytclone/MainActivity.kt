@@ -1,30 +1,42 @@
 package com.dew.ytclone
 
+import android.app.PictureInPictureParams
 import android.content.Intent
+import android.content.res.Configuration
+import android.os.Build
 import android.os.Bundle
+import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
-import com.dew.ytclone.player.PlayerUiState
-import com.dew.ytclone.player.tryEnterPip
-import com.dew.ytclone.ui.AppRoot
-import com.dew.ytclone.ui.DeepLinks
 import com.dew.ytclone.ui.theme.YTTheme
+import com.dew.ytclone.update.UpdateDialog
 import com.dew.ytclone.update.UpdateManager
+import com.dew.ytclone.web.YouTubeWeb
+import com.dew.ytclone.web.YouTubeWebScreen
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            statusBarStyle = SystemBarStyle.dark(0xFF0F0F0F.toInt()),
+            navigationBarStyle = SystemBarStyle.dark(0xFF0F0F0F.toInt()),
         )
         handleIntent(intent)
-        addOnPictureInPictureModeChangedListener { PlayerUiState.inPip.value = it.isInPictureInPictureMode }
-        setContent { YTTheme { AppRoot() } }
+        setContent {
+            YTTheme {
+                Box(Modifier.fillMaxSize()) {
+                    YouTubeWebScreen()
+                    UpdateDialog()
+                }
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -32,14 +44,25 @@ class MainActivity : ComponentActivity() {
         handleIntent(intent)
     }
 
-    override fun onUserLeaveHint() {
-        super.onUserLeaveHint()
-        tryEnterPip(this)
-    }
-
     override fun onResume() {
         super.onResume()
         lifecycleScope.launch { UpdateManager.check() }
+    }
+
+    // NOTE: WebView.onPause() is intentionally never called so audio keeps playing in the background.
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (YouTubeWeb.playing.value && YouTubeWeb.currentUrl.value.contains("/watch") && Build.VERSION.SDK_INT >= 26) {
+            YouTubeWeb.setPip(true)
+            runCatching { enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build()) }
+                .onFailure { YouTubeWeb.setPip(false) }
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        YouTubeWeb.setPip(isInPictureInPictureMode)
     }
 
     private fun handleIntent(i: Intent?) {
@@ -48,6 +71,6 @@ class MainActivity : ComponentActivity() {
             Intent.ACTION_SEND -> i.getStringExtra(Intent.EXTRA_TEXT)?.let { Regex("https?://\\S+").find(it)?.value }
             else -> null
         }
-        if (url != null) DeepLinks.pending.value = url
+        if (url != null) YouTubeWeb.open(url)
     }
 }
