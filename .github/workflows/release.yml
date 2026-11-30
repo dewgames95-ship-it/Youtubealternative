@@ -44,7 +44,9 @@ jobs:
         run: |
           if [ -z "$KEYSTORE_BASE64" ]; then echo "::error::Add KEYSTORE_BASE64 and KEYSTORE_PASSWORD repo secrets"; exit 1; fi
           # tolerate spaces / line breaks added while pasting the secret
-          printf '%s' "$KEYSTORE_BASE64" | tr -d ' \r\n\t' | base64 -d > $RUNNER_TEMP/release.jks
+          CLEAN=$(printf '%s' "$KEYSTORE_BASE64" | tr -cd 'A-Za-z0-9+/=')
+          echo "secret length after cleanup: ${#CLEAN} (expected 3512)"
+          printf '%s' "$CLEAN" | base64 -d > $RUNNER_TEMP/release.jks || { echo "::error::KEYSTORE_BASE64 is incomplete - paste the WHOLE KEYSTORE_BASE64.txt again"; exit 1; }
           echo "keystore bytes: $(wc -c < $RUNNER_TEMP/release.jks) (expected ~2700)"
           keytool -list -keystore $RUNNER_TEMP/release.jks -storepass "$KEYSTORE_PASSWORD" >/dev/null || { echo "::error::Keystore or KEYSTORE_PASSWORD is wrong - re-paste both secrets"; exit 1; }
           echo "KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> $GITHUB_ENV
