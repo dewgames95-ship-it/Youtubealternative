@@ -49,7 +49,8 @@ object Repository {
             val r = runCatching { browsePaged("FEwhat_to_watch", cont = next) }.getOrNull()
             if (r != null && (r.items.isNotEmpty() || next != null)) return r
         }
-        return search("trending india", next.takeIf { it is Page })
+        val r = search("trending india", next.takeIf { it is Page })
+        return r.copy(items = r.items.filter { it is FeedItem.Video || it is FeedItem.ShortsShelf })
     }
 
     suspend fun subscriptionsFeed(next: Any? = null) = browsePaged("FEsubscriptions", cont = next)

@@ -9,3 +9,6 @@ local.properties
 captures/
 .kotlin/
 .claude/
+.robolectric-deps/
+screenshots/
+*.apk

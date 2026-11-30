@@ -8,6 +8,8 @@ import com.dew.ytclone.player.Watch
 
 /** App-wide navigation helper. Get it in any composable with `LocalNavigator.current`. */
 class Navigator(val nav: NavHostController) {
+    init { last = this }
+    companion object { /** most recent navigator (used by screenshot tests) */ var last: Navigator? = null }
     fun video(v: VideoItem) { if (v.isShort) shorts(v.id) else Watch.open(v) }
     fun videoId(id: String) = Watch.open(VideoItem(id = id, title = ""))
     fun shorts(startId: String? = null) = nav.navigate(if (startId == null) Routes.SHORTS else "${Routes.SHORTS}?id=$startId")
