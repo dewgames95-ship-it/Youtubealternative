@@ -1,0 +1,276 @@
+package com.dew.ytclone.data
+
+import com.dew.ytclone.data.auth.AuthStore
+import com.dew.ytclone.data.innertube.InnerTube
+import com.dew.ytclone.data.innertube.Parser
+import com.dew.ytclone.data.model.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import org.schabi.newpipe.extractor.Image
+import org.schabi.newpipe.extractor.InfoItem
+import org.schabi.newpipe.extractor.Page
+import org.schabi.newpipe.extractor.ServiceList
+import org.schabi.newpipe.extractor.channel.ChannelInfo
+import org.schabi.newpipe.extractor.channel.ChannelInfoItem
+import org.schabi.newpipe.extractor.channel.tabs.ChannelTabInfo
+import org.schabi.newpipe.extractor.comments.CommentsInfo
+import org.schabi.newpipe.extractor.comments.CommentsInfoItem
+import org.schabi.newpipe.extractor.linkhandler.ListLinkHandler
+import org.schabi.newpipe.extractor.playlist.PlaylistInfo
+import org.schabi.newpipe.extractor.playlist.PlaylistInfoItem
+import org.schabi.newpipe.extractor.search.SearchInfo
+import org.schabi.newpipe.extractor.stream.StreamInfo
+import org.schabi.newpipe.extractor.stream.StreamInfoItem
+import org.schabi.newpipe.extractor.stream.StreamType
+
+/**
+ * Single entry point for all YouTube data.
+ * Signed-in, personal feeds -> InnerTube with cookies. Playback/search/comments/channels -> NewPipeExtractor.
+ * All functions are suspend + run on IO; they throw on network errors (UI shows retry).
+ */
+object Repository {
+    private val yt get() = ServiceList.YouTube
+
+    // ---------- Personal feeds (InnerTube) ----------
+    private suspend fun browsePaged(browseId: String, params: String? = null, cont: Any? = null): Paged<FeedItem> {
+        val json = if (cont is String) InnerTube.browseContinuation(cont) else InnerTube.browse(browseId, params)
+        val p = Parser().parse(json.opt("onResponseReceivedActions") ?: json.opt("contents") ?: json)
+        if (cont == null && p.items.isEmpty()) {
+            // some responses place items outside "contents"
+            val all = Parser().parse(json); return Paged(all.items, all.continuation)
+        }
+        return Paged(p.items, p.continuation)
+    }
+
+    /** Home feed. Signed in = personal recommendations; else popular videos via search. */
+    suspend fun home(next: Any? = null): Paged<FeedItem> {
+        if (AuthStore.loggedIn.value) {
+            val r = runCatching { browsePaged("FEwhat_to_watch", cont = next) }.getOrNull()
+            if (r != null && (r.items.isNotEmpty() || next != null)) return r
+        }
+        return search("trending india", next.takeIf { it is Page })
+    }
+
+    suspend fun subscriptionsFeed(next: Any? = null) = browsePaged("FEsubscriptions", cont = next)
+    suspend fun history(next: Any? = null) = browsePaged("FEhistory", cont = next)
+    suspend fun watchLater(next: Any? = null) = browsePaged("VLWL", cont = next)
+    suspend fun likedVideos(next: Any? = null) = browsePaged("VLLL", cont = next)
+    suspend fun libraryPlaylists(next: Any? = null) = browsePaged("FEplaylist_aggregation", cont = next)
+    suspend fun subscribedChannels(next: Any? = null) = browsePaged("FEchannels", cont = next)
+    /** "You" tab data (history shelf, playlists...) */
+    suspend fun you(): Paged<FeedItem> = browsePaged("FElibrary")
+
+    suspend fun notifications(next: Any? = null): Paged<NotificationItem> =
+        Parser.notifications(InnerTube.notifications(next as? String))
+
+    suspend fun account(): AccountInfo? = runCatching {
+        val j = InnerTube.accountMenu()
+        val h = Parser.findObject(j, "activeAccountHeaderRenderer") ?: return null
+        AccountInfo(
+            name = Parser.text(h.opt("accountName")),
+            handle = Parser.text(h.opt("channelHandle")).ifEmpty { null },
+            avatar = Parser.thumb(h.opt("accountPhoto")),
+        )
+    }.getOrNull()
+
+    /** Subscribed channels for the top avatar strip in the Subscriptions tab (from the guide). */
+    suspend fun guideSubscriptions(): List<ChannelItem> = runCatching {
+        val j = InnerTube.guide()
+        val out = mutableListOf<ChannelItem>()
+        fun w(n: Any?) {
+            when (n) {
+                is org.json.JSONArray -> for (i in 0 until n.length()) w(n.opt(i))
+                is JSONObject -> {
+                    n.optJSONObject("guideEntryRenderer")?.let { e ->
+                        val id = Parser.findObject(e.optJSONObject("navigationEndpoint"), "browseEndpoint")?.optString("browseId")
+                        if (id != null && id.startsWith("UC")) {
+                            out += ChannelItem(id, Parser.text(e.opt("formattedTitle")).ifEmpty { e.optString("title") },
+                                Parser.thumb(e.opt("thumbnail")), hasNew = e.optString("presentationStyle").contains("NEW_CONTENT"))
+                        }
+                    }
+                    for (k in n.keys()) w(n.opt(k))
+                }
+            }
+        }
+        w(j); out.distinctBy { it.id }
+    }.getOrDefault(emptyList())
+
+    // ---------- Actions (need login) ----------
+    suspend fun like(id: String) = runCatching { InnerTube.like(id) }.isSuccess
+    suspend fun dislike(id: String) = runCatching { InnerTube.dislike(id) }.isSuccess
+    suspend fun removeLike(id: String) = runCatching { InnerTube.removeLike(id) }.isSuccess
+    suspend fun subscribe(channelId: String) = runCatching { InnerTube.subscribe(channelId) }.isSuccess
+    suspend fun unsubscribe(channelId: String) = runCatching { InnerTube.unsubscribe(channelId) }.isSuccess
+    suspend fun addToWatchLater(id: String) = runCatching { InnerTube.addToWatchLater(id) }.isSuccess
+
+    /** Like / subscribe state of a video for the signed-in user. */
+    suspend fun watchState(videoId: String): Pair<Boolean, Boolean> = runCatching {
+        val j = InnerTube.next(videoId)
+        val s = j.toString()
+        val liked = Regex("\"likeStatus\":\"LIKE\"").containsMatchIn(s)
+        val subscribed = Parser.findObject(j, "subscribeButtonRenderer")?.optBoolean("subscribed")
+            ?: Regex("\"subscribed\":true").containsMatchIn(s)
+        liked to subscribed
+    }.getOrDefault(false to false)
+
+    // ---------- NewPipe (anonymous) ----------
+    suspend fun search(query: String, next: Any? = null): Paged<FeedItem> = withContext(Dispatchers.IO) {
+        val handler = yt.searchQHFactory.fromQuery(query)
+        if (next is Page) {
+            val p = SearchInfo.getMoreItems(yt, handler, next)
+            Paged(p.items.mapNotNull { map(it) }, p.nextPage)
+        } else {
+            val info = SearchInfo.getInfo(yt, handler)
+            Paged(groupShorts(info.relatedItems.mapNotNull { map(it) }), info.nextPage)
+        }
+    }
+
+    suspend fun suggestions(query: String): List<String> = withContext(Dispatchers.IO) {
+        runCatching { yt.suggestionExtractor.suggestionList(query) }.getOrDefault(emptyList())
+    }
+
+    suspend fun stream(videoId: String): StreamDetails = withContext(Dispatchers.IO) {
+        val info = StreamInfo.getInfo(yt, "https://www.youtube.com/watch?v=$videoId")
+        val v = (info.videoStreams + info.videoOnlyStreams).filter { it.isUrl }.map {
+            StreamOption(it.content, it.resolution ?: "${it.height}p", it.height, it.format?.mimeType ?: "", it.itag, it.bitrate, it.isVideoOnly)
+        }
+        val a = info.audioStreams.filter { it.isUrl }.map {
+            StreamOption(it.content, "${it.averageBitrate}kbps", 0, it.format?.mimeType ?: "", it.itag, it.averageBitrate, false)
+        }
+        StreamDetails(
+            id = videoId, title = info.name, description = info.description?.content.orEmpty(),
+            channelName = info.uploaderName.orEmpty(), channelId = info.uploaderUrl?.substringAfterLast("/"),
+            channelUrl = info.uploaderUrl, channelAvatar = best(info.uploaderAvatars),
+            subscribers = info.uploaderSubscriberCount.takeIf { it >= 0 }?.let { "${compact(it)} subscribers" },
+            views = info.viewCount, likes = info.likeCount, uploadDate = info.textualUploadDate,
+            durationSec = info.duration,
+            isLive = info.streamType == StreamType.LIVE_STREAM || info.streamType == StreamType.AUDIO_LIVE_STREAM,
+            thumbnail = best(info.thumbnails) ?: "https://i.ytimg.com/vi/$videoId/hqdefault.jpg",
+            videoStreams = v, audioStreams = a,
+            hlsUrl = info.hlsUrl?.takeIf { it.isNotEmpty() }, dashUrl = info.dashMpdUrl?.takeIf { it.isNotEmpty() },
+            related = info.relatedItems.mapNotNull { map(it) },
+            commentsCount = -1,
+        )
+    }
+
+    suspend fun comments(videoId: String, next: Any? = null): Paged<CommentItem> = withContext(Dispatchers.IO) {
+        val url = "https://www.youtube.com/watch?v=$videoId"
+        if (next is Page) {
+            val p = CommentsInfo.getMoreItems(yt, url, next)
+            Paged(p.items.map { comment(it) }, p.nextPage)
+        } else {
+            val info = CommentsInfo.getInfo(yt, url)
+            Paged(info.relatedItems.map { comment(it) }, info.nextPage)
+        }
+    }
+
+    suspend fun replies(videoId: String, repliesPage: Any): Paged<CommentItem> = withContext(Dispatchers.IO) {
+        val p = CommentsInfo.getMoreItems(yt, "https://www.youtube.com/watch?v=$videoId", repliesPage as Page)
+        Paged(p.items.map { comment(it) }, p.nextPage)
+    }
+
+    suspend fun channel(channelIdOrUrl: String): ChannelDetails = withContext(Dispatchers.IO) {
+        val url = if (channelIdOrUrl.startsWith("http")) channelIdOrUrl
+        else if (channelIdOrUrl.startsWith("@")) "https://www.youtube.com/$channelIdOrUrl"
+        else "https://www.youtube.com/channel/$channelIdOrUrl"
+        val info = ChannelInfo.getInfo(yt, url)
+        val tabs = info.tabs.associateBy { (it.contentFilters.firstOrNull() ?: "tab") }
+        val videosTab = tabs["videos"] ?: info.tabs.firstOrNull()
+        val first = videosTab?.let { channelTab(it) } ?: Paged(emptyList())
+        ChannelDetails(
+            id = info.id, name = info.name, handle = null,
+            avatar = best(info.avatars), banner = best(info.banners),
+            subscribers = info.subscriberCount.takeIf { it >= 0 }?.let { "${compact(it)} subscribers" },
+            description = info.description, videos = first, tabs = tabs,
+        )
+    }
+
+    /** Load a channel tab ("videos", "shorts", "livestreams", "playlists"). [tab] = value from ChannelDetails.tabs */
+    suspend fun channelTab(tab: Any, next: Any? = null): Paged<FeedItem> = withContext(Dispatchers.IO) {
+        val h = tab as ListLinkHandler
+        if (next is Page) {
+            val p = ChannelTabInfo.getMoreItems(yt, h, next)
+            Paged(p.items.mapNotNull { map(it) }, p.nextPage)
+        } else {
+            val info = ChannelTabInfo.getInfo(yt, h)
+            Paged(info.relatedItems.mapNotNull { map(it) }, info.nextPage)
+        }
+    }
+
+    suspend fun playlist(playlistId: String, next: Any? = null): Pair<PlaylistItem, Paged<FeedItem>> = withContext(Dispatchers.IO) {
+        val url = "https://www.youtube.com/playlist?list=$playlistId"
+        if (playlistId == "WL" || playlistId == "LL") {
+            val p = if (playlistId == "WL") watchLater(next) else likedVideos(next)
+            return@withContext PlaylistItem(playlistId, if (playlistId == "WL") "Watch later" else "Liked videos", subtitle = "Private") to p
+        }
+        if (next is Page) {
+            val p = PlaylistInfo.getMoreItems(yt, url, next)
+            PlaylistItem(playlistId, "") to Paged(p.items.mapNotNull { map(it) }, p.nextPage)
+        } else {
+            val info = PlaylistInfo.getInfo(yt, url)
+            PlaylistItem(playlistId, info.name, best(info.thumbnails), "${info.streamCount} videos", info.uploaderName) to
+                Paged(info.relatedItems.mapNotNull { map(it) }, info.nextPage)
+        }
+    }
+
+    // ---------- mapping helpers ----------
+    fun best(imgs: List<Image>?): String? = imgs?.maxByOrNull { it.height }?.url
+
+    fun compact(n: Long): String = when {
+        n >= 1_000_000_000 -> "%.1fB".format(n / 1e9).replace(".0", "")
+        n >= 1_000_000 -> "%.1fM".format(n / 1e6).replace(".0", "")
+        n >= 1_000 -> "%.1fK".format(n / 1e3).replace(".0", "")
+        else -> n.toString()
+    }
+
+    fun duration(sec: Long): String? = if (sec <= 0) null else {
+        val h = sec / 3600; val m = (sec % 3600) / 60; val s = sec % 60
+        if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+    }
+
+    fun videoId(url: String): String? =
+        Regex("(?:v=|/shorts/|youtu\\.be/|/live/|/embed/)([A-Za-z0-9_-]{11})").find(url)?.groupValues?.get(1)
+
+    fun map(i: InfoItem): FeedItem? = when (i) {
+        is StreamInfoItem -> {
+            val id = videoId(i.url)
+            if (id == null) null else {
+                val live = i.streamType == StreamType.LIVE_STREAM
+                FeedItem.Video(VideoItem(
+                    id = id, title = i.name, channelName = i.uploaderName.orEmpty(),
+                    channelId = i.uploaderUrl?.substringAfterLast("/"), channelAvatar = best(i.uploaderAvatars),
+                    thumbnail = "https://i.ytimg.com/vi/$id/hqdefault.jpg",
+                    duration = if (live) null else duration(i.duration),
+                    views = i.viewCount.takeIf { it >= 0 }?.let { if (live) "${compact(it)} watching" else "${compact(it)} views" },
+                    published = i.textualUploadDate, isShort = i.isShortFormContent, isLive = live,
+                ))
+            }
+        }
+        is ChannelInfoItem -> FeedItem.Channel(ChannelItem(
+            id = i.url.substringAfterLast("/"), name = i.name, avatar = best(i.thumbnails),
+            subscribers = i.subscriberCount.takeIf { it >= 0 }?.let { "${compact(it)} subscribers" },
+        ))
+        is PlaylistInfoItem -> FeedItem.Playlist(PlaylistItem(
+            id = i.url.substringAfter("list=").substringBefore("&"), title = i.name, thumbnail = best(i.thumbnails),
+            videoCount = i.streamCount.takeIf { it >= 0 }?.toString(), channelName = i.uploaderName,
+        ))
+        else -> null
+    }
+
+    private fun groupShorts(list: List<FeedItem>): List<FeedItem> {
+        val shorts = list.filterIsInstance<FeedItem.Video>().filter { it.video.isShort }.map { it.video }
+        if (shorts.size < 2) return list
+        val rest = list.filterNot { it is FeedItem.Video && it.video.isShort }.toMutableList()
+        rest.add(minOf(2, rest.size), FeedItem.ShortsShelf("Shorts", shorts))
+        return rest
+    }
+
+    private fun comment(c: CommentsInfoItem) = CommentItem(
+        id = c.commentId, author = c.uploaderName.orEmpty(), authorAvatar = best(c.uploaderAvatars),
+        authorUrl = c.uploaderUrl, text = c.commentText?.content.orEmpty(),
+        likes = c.likeCount.takeIf { it > 0 }?.let { compact(it.toLong()) } ?: "",
+        published = c.textualUploadDate.orEmpty(), replyCount = c.replyCount.coerceAtLeast(0),
+        isPinned = c.isPinned, isHearted = c.isHeartedByUploader, repliesPage = c.replies,
+    )
+}
