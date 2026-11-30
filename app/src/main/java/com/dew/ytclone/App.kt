@@ -18,7 +18,6 @@ class App : Application(), SingletonImageLoader.Factory {
         super.onCreate()
         instance = this
         AuthStore.init(this)
-        NewPipe.init(NewPipeDownloader, Localization("en", "IN"), ContentCountry("IN"))
     }
 
     override fun newImageLoader(context: PlatformContext) = ImageLoader.Builder(context)

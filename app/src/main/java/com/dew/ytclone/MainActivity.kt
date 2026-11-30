@@ -1,11 +1,8 @@
 package com.dew.ytclone
 
-import android.app.PictureInPictureParams
 import android.content.Intent
-import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
-import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -54,19 +51,9 @@ class MainActivity : ComponentActivity() {
 
     // NOTE: WebView.onPause() is intentionally never called so audio keeps playing in the background.
 
-    override fun onUserLeaveHint() {
-        super.onUserLeaveHint()
-        if (YouTubeWeb.playing.value && YouTubeWeb.currentUrl.value.contains("/watch") && Build.VERSION.SDK_INT >= 26) {
-            YouTubeWeb.setPip(true)
-            runCatching { enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build()) }
-                .onFailure { YouTubeWeb.setPip(false) }
-        }
-    }
-
-    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
-        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
-        YouTubeWeb.setPip(isInPictureInPictureMode)
-    }
+    // Background play: tell the page it is hidden so it resumes if Android pauses the video. No picture-in-picture.
+    override fun onStop() { super.onStop(); YouTubeWeb.setBackground(true) }
+    override fun onStart() { super.onStart(); YouTubeWeb.setBackground(false) }
 
     /** Shows "Updated to vX" once after an in-app update. */
     private fun welcomeAfterUpdate() {
