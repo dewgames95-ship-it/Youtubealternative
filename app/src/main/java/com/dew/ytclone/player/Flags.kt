@@ -15,6 +15,8 @@ object PlayerUiState {
     val inPip = MutableStateFlow(false)
     /** true while the Shorts screen is on screen (mini player is hidden then) */
     val shortsActive = MutableStateFlow(false)
+    /** fullscreen "zoom to fill" (pinch) */
+    val zoom = MutableStateFlow(false)
 }
 
 fun Context.findActivity(): Activity? {

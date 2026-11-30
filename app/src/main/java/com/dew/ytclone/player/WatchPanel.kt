@@ -21,6 +21,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
@@ -95,8 +96,8 @@ private fun ExpandedPage(video: VideoItem, expanded: Boolean) {
     val fullscreen = fullscreenFlag && expanded
     var dragY by remember { mutableFloatStateOf(0f) }
     var showSettings by remember { mutableStateOf(false) }
-    var showDesc by remember { mutableStateOf(false) }
-    var showComments by remember { mutableStateOf(false) }
+    // panel under the player: "desc" | "comments" | "ask"
+    var panel by remember(video.id) { mutableStateOf<String?>(null) }
 
     val details by PlayerController.details.collectAsState()
     val loading by PlayerController.loading.collectAsState()
@@ -115,7 +116,7 @@ private fun ExpandedPage(video: VideoItem, expanded: Boolean) {
     }
     DisposableEffect(Unit) { onDispose { if (wasFullscreen) setFullscreenWindow(ctx, false) } }
 
-    BackHandler(enabled = expanded) { if (fullscreen) fullscreenFlag = false else Watch.minimize() }
+    BackHandler(enabled = expanded) { when { fullscreen -> fullscreenFlag = false; panel != null -> panel = null; else -> Watch.minimize() } }
 
     val acts = remember(video.id) { WatchActions(video.id) }
     LaunchedEffect(video.id, loggedIn) {
@@ -133,8 +134,10 @@ private fun ExpandedPage(video: VideoItem, expanded: Boolean) {
 
     AnimatedVisibility(
         visible = expanded,
-        enter = slideInVertically { it },
-        exit = slideOutVertically { it },
+        enter = slideInVertically(androidx.compose.animation.core.tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { it } +
+            androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200)),
+        exit = slideOutVertically(androidx.compose.animation.core.tween(250, easing = androidx.compose.animation.core.FastOutLinearInEasing)) { it } +
+            androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(250)),
     ) {
         Column(
             Modifier.fillMaxSize().background(YT.Bg)
@@ -154,6 +157,8 @@ private fun ExpandedPage(video: VideoItem, expanded: Boolean) {
                     onMinimize = { if (fullscreen) fullscreenFlag = false else Watch.minimize() },
                     onSettings = { showSettings = true },
                     onToggleFullscreen = { fullscreenFlag = !fullscreen },
+                    onClose = { PlayerController.stop(); Watch.close() },
+                    fullscreenBar = { FullscreenActionBar(d, acts) { p -> fullscreenFlag = false; panel = p } },
                     onDragDown = if (fillPlayer) null else { dy -> dragY += dy },
                     onDragEnd = {
                         if (dragY > with(density) { 120.dp.toPx() }) Watch.minimize() else dragY = 0f
@@ -163,7 +168,8 @@ private fun ExpandedPage(video: VideoItem, expanded: Boolean) {
 
             if (fillPlayer) {
                 Box(Modifier.fillMaxSize().background(Color.Black)) {
-                    VideoSurface(Modifier.fillMaxSize())
+                    val zoom by PlayerUiState.zoom.collectAsState()
+                    VideoSurface(Modifier.fillMaxSize(), if (zoom) androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM else androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT)
                     controls()
                 }
             } else {
@@ -173,16 +179,36 @@ private fun ExpandedPage(video: VideoItem, expanded: Boolean) {
                         controls()
                     }
                 }
-                LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
-                    item { TitleBlock(video, d) { showDesc = true } }
-                    item { ChannelBar(video, d, acts) }
-                    item { ActionRow(video, d, acts) }
-                    item { CommentsCard(d, comments) { showComments = true } }
-                    item { HorizontalDivider(color = YT.Divider.copy(alpha = 0.5f), modifier = Modifier.padding(top = 8.dp, bottom = 8.dp)) }
-                    when {
-                        d != null -> items(d.related.size) { FeedItemView(d.related[it]) }
-                        error != null && !loading -> item { ErrorView(error ?: "", { PlayerController.retry() }) }
-                        else -> item { com.dew.ytclone.ui.components.Loading() }
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    LazyColumn(Modifier.fillMaxSize(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
+                        item { TitleBlock(video, d) { panel = "desc" } }
+                        item { ChannelActionsRow(video, d, acts) { panel = "ask" } }
+                        item { CommentsCard(d, comments) { panel = "comments" } }
+                        item { Spacer(Modifier.height(12.dp)) }
+                        when {
+                            d != null -> items(d.related.size) { FeedItemView(d.related[it]) }
+                            error != null && !loading -> item { ErrorView(error ?: "", { PlayerController.retry() }) }
+                            else -> item { com.dew.ytclone.ui.components.Loading() }
+                        }
+                    }
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = panel != null,
+                        enter = slideInVertically(androidx.compose.animation.core.tween(280)) { it },
+                        exit = slideOutVertically(androidx.compose.animation.core.tween(220)) { it },
+                    ) {
+                        var shown by remember { mutableStateOf(panel) }
+                        if (panel != null) shown = panel
+                        Box(
+                            Modifier.fillMaxSize()
+                                .clip(androidx.compose.foundation.shape.RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+                                .background(YT.Bg)
+                        ) {
+                            when (shown) {
+                                "desc" -> DescriptionPanel(video, d, acts) { panel = null }
+                                "comments" -> CommentsPanel(video.id, comments) { panel = null }
+                                "ask" -> AskPanel(video.id, d) { panel = null }
+                            }
+                        }
                     }
                 }
             }
@@ -191,8 +217,6 @@ private fun ExpandedPage(video: VideoItem, expanded: Boolean) {
 
     if (expanded) {
         if (showSettings) PlayerSettingsSheet { showSettings = false }
-        if (showDesc) DescriptionSheet(video, d) { showDesc = false }
-        if (showComments) CommentsSheet(video.id, comments) { showComments = false }
     }
 }
 

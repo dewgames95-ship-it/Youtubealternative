@@ -1,5 +1,10 @@
 package com.dew.ytclone.ui.screens
 
+import androidx.compose.foundation.border
+import androidx.compose.material.icons.automirrored.outlined.Comment
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -289,15 +294,15 @@ private fun ShortPage(video: VideoItem, isCurrent: Boolean, cache: MutableMap<St
             Modifier.align(Alignment.BottomStart).fillMaxWidth(0.78f).padding(start = 12.dp, bottom = 16.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Avatar(avatar, 32.dp, channel, Modifier.clickable(enabled = channelId != null) { channelId?.let { nav.channel(it) } })
+                Avatar(avatar, 40.dp, channel, Modifier.clickable(enabled = channelId != null) { channelId?.let { nav.channel(it) } })
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    if (channel.startsWith("@")) channel else "@$channel", color = Color.White, fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)
+                    if (channel.startsWith("@")) channel else "@" + channel.replace(" ", ""), color = Color.White, fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)
                 )
                 Spacer(Modifier.width(10.dp))
                 Text(
-                    if (subscribed) "Subscribed" else "Subscribe", fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                    if (subscribed) "Subscribed" else "Subscribe", fontSize = 15.sp, fontWeight = FontWeight.Medium,
                     color = if (subscribed) Color.White else YT.SubscribeText,
                     modifier = Modifier.clip(RoundedCornerShape(50))
                         .background(if (subscribed) Color(0x55FFFFFF) else Color.White)
@@ -310,22 +315,22 @@ private fun ShortPage(video: VideoItem, isCurrent: Boolean, cache: MutableMap<St
                                 if (!ok) { subscribed = !t; toast(ctx, "Something went wrong") }
                             }
                         }
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
                 )
             }
             if (title.isNotBlank()) {
                 Spacer(Modifier.height(10.dp))
-                Text(title, color = Color.White, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 19.sp)
+                Text(title, color = Color.White, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, lineHeight = 21.sp)
             }
         }
 
         // right action column
         Column(
             Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             ShortAction(
-                if (liked) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp,
+                if (liked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                 (d?.likes?.takeIf { it >= 0 }?.let { Repository.compact(it + if (liked) 1 else 0) } ?: "Like")
             ) {
                 if (!loggedIn) { nav.login(); return@ShortAction }
@@ -335,16 +340,12 @@ private fun ShortPage(video: VideoItem, isCurrent: Boolean, cache: MutableMap<St
                     if (!ok) { liked = !t; toast(ctx, "Something went wrong") }
                 }
             }
-            ShortAction(if (disliked) Icons.Filled.ThumbDown else Icons.Outlined.ThumbDown, "Dislike") {
-                if (!loggedIn) { nav.login(); return@ShortAction }
-                val t = !disliked; disliked = t; if (t) liked = false
-                scope.launch {
-                    val ok = if (t) Repository.dislike(video.id) else Repository.removeLike(video.id)
-                    if (!ok) { disliked = !t; toast(ctx, "Something went wrong") }
-                }
-            }
-            ShortAction(Icons.Outlined.ChatBubbleOutline, d?.commentsCount?.takeIf { it >= 0 }?.let { Repository.compact(it) } ?: "Comments") {
+            ShortAction(Icons.AutoMirrored.Outlined.Comment, d?.commentsCount?.takeIf { it >= 0 }?.let { Repository.compact(it) } ?: "Comments") {
                 showComments = true
+            }
+            ShortAction(Icons.Outlined.BookmarkBorder, "Save") {
+                if (!loggedIn) { nav.login(); return@ShortAction }
+                scope.launch { toast(ctx, if (Repository.addToWatchLater(video.id)) "Saved to Watch later" else "Couldn't save") }
             }
             ShortAction(Icons.AutoMirrored.Outlined.Reply, "Share", flip = true) { shareUrl(ctx, "https://www.youtube.com/shorts/${video.id}") }
             ShortAction(Icons.Outlined.Autorenew, "Remix") { toast(ctx, "Coming soon") }
@@ -369,10 +370,11 @@ private fun ShortAction(icon: androidx.compose.ui.graphics.vector.ImageVector, l
         Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Box(Modifier.size(48.dp).clip(CircleShape).background(Color(0x33000000)), contentAlignment = Alignment.Center) {
-            Icon(icon, label, tint = Color.White, modifier = Modifier.size(26.dp).graphicsLayer { if (flip) scaleX = -1f })
+        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+            Icon(icon, label, tint = Color.White, modifier = Modifier.size(34.dp).graphicsLayer { if (flip) scaleX = -1f })
         }
-        Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        Text(label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+            style = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Color(0x99000000), blurRadius = 6f)))
     }
 }
 
@@ -381,7 +383,7 @@ private fun SpinningAvatar(url: String?, name: String, spinning: Boolean) {
     val t = rememberInfiniteTransition(label = "spin")
     val angle by t.animateFloat(0f, 360f, infiniteRepeatable(tween(6000, easing = LinearEasing), RepeatMode.Restart), label = "a")
     Box(
-        Modifier.size(38.dp).rotate(if (spinning) angle else 0f).clip(RoundedCornerShape(8.dp))
+        Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).border(2.dp, Color.White, RoundedCornerShape(10.dp))
             .background(Color(0xFF333333)),
         contentAlignment = Alignment.Center
     ) {

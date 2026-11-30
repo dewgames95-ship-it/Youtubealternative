@@ -2,6 +2,7 @@ package com.dew.ytclone.ui.screens
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -92,7 +93,7 @@ fun HomeScreen() {
                 onBell = { nav.notifications() }, onSearch = { nav.search() },
             )
         }
-        ChipRow(HomeChips, chip, { HomeStore.chip = it })
+        GlowTabs(HomeChips, chip) { HomeStore.chip = it }
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
             FeedPane(HomeStore.feedKey(tab, chip), isSubs = false)
@@ -128,13 +129,13 @@ internal fun HomeTopBar(unread: Int, loggedIn: Boolean, onBell: () -> Unit, onSe
         Modifier.fillMaxWidth().height(TopBarHeight).background(YT.Bg).padding(start = 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Image(painterResource(R.drawable.ic_yt_logo), null, Modifier.size(width = 28.dp, height = 20.dp))
-        Spacer(Modifier.width(4.dp))
-        Text("YouTube", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.9).sp, maxLines = 1)
+        Image(painterResource(R.drawable.ic_yt_logo), null, Modifier.size(width = 34.dp, height = 24.dp))
+        Spacer(Modifier.width(3.dp))
+        Text("YouTube", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1.1).sp, maxLines = 1)
         Spacer(Modifier.weight(1f))
         IconButton(onClick = onBell) {
             Box {
-                Icon(Icons.Outlined.NotificationsNone, "Notifications", tint = YT.Text, modifier = Modifier.size(26.dp).align(Alignment.Center))
+                Icon(Icons.Outlined.NotificationsNone, "Notifications", tint = YT.Text, modifier = Modifier.size(28.dp).align(Alignment.Center))
                 if (loggedIn && unread > 0) {
                     Text(
                         if (unread > 9) "9+" else "$unread", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold,
@@ -146,7 +147,7 @@ internal fun HomeTopBar(unread: Int, loggedIn: Boolean, onBell: () -> Unit, onSe
                 }
             }
         }
-        IconButton(onClick = onSearch) { Icon(Icons.Outlined.Search, "Search", tint = YT.Text, modifier = Modifier.size(26.dp)) }
+        IconButton(onClick = onSearch) { Icon(Icons.Outlined.Search, "Search", tint = YT.Text, modifier = Modifier.size(28.dp)) }
     }
 }
 
@@ -167,8 +168,8 @@ internal fun SubsStrip(onAll: () -> Unit = {}) {
     ) {
         items(subs, key = { it.id }) { c -> SubAvatar(c) { nav.channel(c.id) } }
         item(key = "all") {
-            Box(Modifier.height(64.dp).clickable(onClick = onAll).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
-                Text("All", color = YT.Blue, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Box(Modifier.height(72.dp).clickable(onClick = onAll).padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+                Text("All", color = YT.Blue, fontSize = 16.sp, fontWeight = FontWeight.Medium)
             }
         }
     }
@@ -176,15 +177,43 @@ internal fun SubsStrip(onAll: () -> Unit = {}) {
 
 @Composable
 private fun SubAvatar(c: ChannelItem, onClick: () -> Unit) {
-    Column(Modifier.width(68.dp).clickable(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(64.dp)) {
-            Avatar(c.avatar, 64.dp, c.name)
+    Column(Modifier.width(76.dp).clickable(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(72.dp)) {
+            Avatar(c.avatar, 72.dp, c.name)
             if (c.hasNew) Box(
-                Modifier.align(Alignment.BottomEnd).size(14.dp).clip(CircleShape).background(YT.Bg).padding(2.dp)
+                Modifier.align(Alignment.BottomEnd).size(18.dp).clip(CircleShape).background(YT.Bg).padding(3.dp)
                     .clip(CircleShape).background(YT.Blue)
             )
         }
-        Spacer(Modifier.height(4.dp))
-        Text(c.name, color = YT.Text, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(6.dp))
+        Text(c.name, color = YT.Text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+
+/** 2025+ YouTube top tabs: plain text, the selected one in a dark pill with a soft red glow border. */
+@Composable
+internal fun GlowTabs(tabs: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    LazyRow(
+        Modifier.fillMaxWidth().background(YT.Bg),
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        items(tabs.size) { i ->
+            val sel = i == selected
+            Box(
+                Modifier.height(40.dp).clip(RoundedCornerShape(50))
+                    .then(
+                        if (sel) Modifier
+                            .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xFF3A2424), Color(0xFF231A1A))))
+                            .border(1.dp, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0x99FF4E45), Color(0x33FF4E45))), RoundedCornerShape(50))
+                        else Modifier
+                    )
+                    .clickable { onSelect(i) }.padding(horizontal = 14.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(tabs[i], color = YT.Text, fontSize = 17.sp, fontWeight = if (sel) FontWeight.Medium else FontWeight.Normal, maxLines = 1)
+            }
+        }
     }
 }

@@ -298,7 +298,9 @@ object Repository {
 
     private fun comment(c: CommentsInfoItem) = CommentItem(
         id = c.commentId, author = c.uploaderName.orEmpty(), authorAvatar = best(c.uploaderAvatars),
-        authorUrl = c.uploaderUrl, text = c.commentText?.content.orEmpty(),
+        authorUrl = c.uploaderUrl, text = c.commentText?.content.orEmpty().let { t ->
+            if (t.contains('&') || t.contains('<')) androidx.core.text.HtmlCompat.fromHtml(t.replace("\n", "<br>"), androidx.core.text.HtmlCompat.FROM_HTML_MODE_LEGACY).toString().trim() else t
+        },
         likes = c.likeCount.takeIf { it > 0 }?.let { compact(it.toLong()) } ?: "",
         published = c.textualUploadDate.orEmpty(), replyCount = c.replyCount.coerceAtLeast(0),
         isPinned = c.isPinned, isHearted = c.isHeartedByUploader, repliesPage = c.replies,

@@ -122,10 +122,10 @@ fun YouScreen() {
                 }
                 if (loggedIn) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Avatar(account?.avatar, 88.dp, account?.name ?: "")
+                        Avatar(account?.avatar, 96.dp, account?.name ?: "")
                         Spacer(Modifier.width(16.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(account?.name ?: "Your account", color = YT.Text, fontSize = 28.sp, fontWeight = FontWeight.Bold,
+                            Text(account?.name ?: "Your account", color = YT.Text, fontSize = 30.sp, fontWeight = FontWeight.Bold,
                                 maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 32.sp)
                             account?.handle?.takeIf { it.isNotBlank() }?.let {
                                 Text(if (it.startsWith("@")) it else "@$it", color = HandleGreen, fontSize = 15.sp)

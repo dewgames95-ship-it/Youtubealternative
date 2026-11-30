@@ -65,7 +65,27 @@ object PlayerController {
     val buffered: StateFlow<Long> = _buffered
     private val _duration = MutableStateFlow(0L)
     val duration: StateFlow<Long> = _duration
-    private val _quality = MutableStateFlow(com.dew.ytclone.data.Prefs.defaultQuality.toIntOrNull() ?: 720)
+    /** "auto" | "high" | "saver" | "fixed" (YouTube's Quality sheet) */
+    private val _qualityMode = MutableStateFlow(modeFromPrefs())
+    val qualityMode: StateFlow<String> = _qualityMode
+    private var fixedHeight = com.dew.ytclone.data.Prefs.defaultQuality.toIntOrNull() ?: 1080
+    private fun modeFromPrefs(): String = com.dew.ytclone.data.Prefs.defaultQuality.let { if (it.toIntOrNull() != null) "fixed" else it }
+    private fun wantedHeight(): Int = when (_qualityMode.value) {
+        "auto" -> 1080; "saver" -> 360; "fixed" -> fixedHeight; else -> Int.MAX_VALUE
+    }
+    /** audio tracks of the current video: id -> display name ("English original", "Hindi") */
+    private val _audioTracks = MutableStateFlow<List<Pair<String, String>>>(emptyList())
+    val audioTracks: StateFlow<List<Pair<String, String>>> = _audioTracks
+    private val _audioTrack = MutableStateFlow<String?>(null)
+    val audioTrack: StateFlow<String?> = _audioTrack
+    /** caption tracks + selected one (null = off, the default) */
+    private val _captions = MutableStateFlow<List<com.dew.ytclone.data.model.SubtitleOption>>(emptyList())
+    val captions: StateFlow<List<com.dew.ytclone.data.model.SubtitleOption>> = _captions
+    private val _caption = MutableStateFlow<com.dew.ytclone.data.model.SubtitleOption?>(null)
+    val caption: StateFlow<com.dew.ytclone.data.model.SubtitleOption?> = _caption
+    private val _cues = MutableStateFlow<List<Captions.Cue>>(emptyList())
+    val cues: StateFlow<List<Captions.Cue>> = _cues
+    private val _quality = MutableStateFlow(0)
     val quality: StateFlow<Int> = _quality
     private val _qualities = MutableStateFlow<List<Int>>(emptyList())
     val qualities: StateFlow<List<Int>> = _qualities
@@ -123,7 +143,15 @@ object PlayerController {
             runCatching { Repository.stream(video.id) }
                 .onSuccess { d ->
                     _details.value = d
-                    _qualities.value = d.videoStreams.map { it.height }.filter { it > 0 }.distinct().sortedDescending()
+                    _qualities.value = d.videoStreams.map { it.quality }.filter { it > 0 }.distinct().sortedDescending()
+                    _audioTracks.value = d.audioStreams.mapNotNull { a ->
+                        val id = a.audioTrackId ?: return@mapNotNull null
+                        val n = a.audioTrackName ?: id
+                        id to (if (a.isOriginalAudio && !n.contains("original", true)) "$n original" else n)
+                    }.distinctBy { it.first }.sortedBy { it.second }
+                    _audioTrack.value = d.audioStreams.firstOrNull { it.isOriginalAudio && it.audioTrackId != null }?.audioTrackId
+                    _captions.value = d.subtitles
+                    _caption.value = null; _cues.value = emptyList()
                     runCatching { prepare(d, 0, autoPlay = true) }
                         .onFailure { _error.value = it.message ?: "Playback error" }
                     _loading.value = false
@@ -155,14 +183,17 @@ object PlayerController {
         val list = d.videoStreams.filter { it.videoOnly == videoOnly && it.height > 0 }
         if (list.isEmpty()) return null
         val mp4 = list.filter { it.mime.contains("mp4") }.ifEmpty { list }
-        val atMost = mp4.filter { it.height <= wanted }
-        val h = if (atMost.isNotEmpty()) atMost.maxOf { it.height } else mp4.minOf { it.height }
-        return mp4.filter { it.height == h }.maxByOrNull { it.bitrate }
+        val atMost = mp4.filter { it.quality <= wanted }
+        val h = if (atMost.isNotEmpty()) atMost.maxOf { it.quality } else mp4.minOf { it.quality }
+        return mp4.filter { it.quality == h }.maxWithOrNull(compareBy({ it.fps }, { it.bitrate }))
     }
 
     private fun pickAudio(d: StreamDetails): StreamOption? {
-        val m4a = d.audioStreams.filter { it.mime.contains("mp4") }
-        return (m4a.ifEmpty { d.audioStreams }).maxByOrNull { it.bitrate }
+        val sel = _audioTrack.value
+        val track = d.audioStreams.filter { sel != null && it.audioTrackId == sel }
+            .ifEmpty { d.audioStreams.filter { it.isOriginalAudio } }.ifEmpty { d.audioStreams }
+        val m4a = track.filter { it.mime.contains("mp4") }
+        return (m4a.ifEmpty { track }).maxByOrNull { it.bitrate }
     }
 
     private fun mediaItem(d: StreamDetails, url: String) = MediaItem.Builder()
@@ -194,14 +225,14 @@ object PlayerController {
                     MergingMediaSource(
                         prog(v.url).createMediaSource(mediaItem(d, v.url)),
                         prog(a.url).createMediaSource(mediaItem(d, a.url)),
-                    ), 0, v.height
+                    ), 0, v.quality
                 )
             }
             step = 1
         }
         if (step == 1) {
             val m = pickVideo(d, wanted, videoOnly = false)
-            if (m != null) return Built(prog(m.url).createMediaSource(mediaItem(d, m.url)), 1, m.height)
+            if (m != null) return Built(prog(m.url).createMediaSource(mediaItem(d, m.url)), 1, m.quality)
             step = 2
         }
         val hls = d.hlsUrl
@@ -210,7 +241,7 @@ object PlayerController {
     }
 
     private fun prepare(d: StreamDetails, startMs: Long, autoPlay: Boolean) {
-        val b = buildSource(d, _quality.value, fallbackStep) ?: error("No playable stream found")
+        val b = buildSource(d, wantedHeight(), fallbackStep) ?: error("No playable stream found")
         fallbackStep = b.step
         if (b.height > 0) _quality.value = b.height
         val p = player
@@ -234,15 +265,25 @@ object PlayerController {
         seekTo((player.currentPosition + deltaMs).coerceIn(0, dur))
     }
 
-    /** Switch resolution keeping the playback position. */
-    fun setQuality(height: Int) {
+    private fun reload() {
         val d = _details.value ?: return
-        if (height == _quality.value) return
-        _quality.value = height
         val pos = player.currentPosition
         val playing = player.playWhenReady
         fallbackStep = 0
         runCatching { prepare(d, pos, playing) }.onFailure { _error.value = it.message }
+    }
+
+    /** Advanced: a specific resolution for the current video. */
+    fun setQuality(height: Int) { fixedHeight = height; _qualityMode.value = "fixed"; if (height != _quality.value) reload() }
+
+    /** "auto" / "high" / "saver" for the current video. */
+    fun setQualityMode(mode: String) { _qualityMode.value = mode; reload() }
+
+    fun setAudioTrack(id: String) { if (id != _audioTrack.value) { _audioTrack.value = id; reload() } }
+
+    fun setCaption(c: com.dew.ytclone.data.model.SubtitleOption?) {
+        _caption.value = c; _cues.value = emptyList()
+        if (c != null) scope.launch { _cues.value = Captions.load(c) }
     }
 
     fun setSpeed(s: Float) { _speed.value = s; player.setPlaybackSpeed(s) }
@@ -252,6 +293,7 @@ object PlayerController {
         job?.cancel()
         player.stop(); player.clearMediaItems()
         _currentId.value = null; _details.value = null; _error.value = null; _loading.value = false
+        _caption.value = null; _cues.value = emptyList()
         _isPlaying.value = false; _position.value = 0; _duration.value = 0; _buffered.value = 0
         runCatching { App.instance.stopService(Intent(App.instance, PlaybackService::class.java)) }
     }

@@ -48,5 +48,7 @@ class ScreenshotTest {
         shot("05_channel", 15)
         rule.runOnUiThread { nav.settings() }
         shot("06_settings", 3)
+        rule.runOnUiThread { com.dew.ytclone.player.Watch.open(com.dew.ytclone.data.model.VideoItem(id = "jNQXAC9IVRw", title = "")) }
+        shot("07_watch", 20)
     }
 }

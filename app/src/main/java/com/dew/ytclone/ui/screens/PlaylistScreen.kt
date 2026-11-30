@@ -70,8 +70,8 @@ fun PlaylistScreen(playlistId: String) {
                                 if (cover != null) AsyncImage(cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                             }
                             Spacer(Modifier.height(16.dp))
-                            Text(title.ifEmpty { "Playlist" }, color = YT.Text, fontSize = 24.sp, fontWeight = FontWeight.Bold,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 30.sp)
+                            Text(title.ifEmpty { "Playlist" }, color = YT.Text, fontSize = 32.sp, fontWeight = FontWeight.Bold,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 38.sp)
                             val owner = meta?.channelName ?: if (isPrivate) "Private" else null
                             val count = meta?.videoCount ?: if (state.items.isNotEmpty()) "${videos.size}${if (state.ended) "" else "+"} videos" else null
                             val sub = listOfNotNull(owner, if (owner != "Private" && isPrivate) "Private" else null, count).joinToString(" · ")
@@ -92,7 +92,7 @@ fun PlaylistScreen(playlistId: String) {
                 }
             },
         ) { item ->
-            if (item is FeedItem.Video) CompactVideoCard(item.video, index = if (playlistId == "HISTORY") null else state.items.indexOf(item) + 1)
+            if (item is FeedItem.Video) CompactVideoCard(item.video)
             else FeedItemView(item, compact = true)
         }
         BackTopBar(

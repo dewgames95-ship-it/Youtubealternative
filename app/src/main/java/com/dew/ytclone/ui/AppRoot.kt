@@ -113,8 +113,8 @@ private fun BottomBar(navigator: Navigator) {
         }
     }
 
-    Column(Modifier.background(YT.Bg)) {
-        HorizontalDivider(color = YT.Divider.copy(alpha = 0.4f), thickness = 0.5.dp)
+    // real app: icon-only bar on a dark gradient, no divider
+    Column(Modifier.background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(androidx.compose.ui.graphics.Color(0xFF161616), androidx.compose.ui.graphics.Color(0xFF0F0F0F))))) {
         Row(
             Modifier.fillMaxWidth().navigationBarsPadding().height(BottomBarHeight),
             verticalAlignment = Alignment.CenterVertically
@@ -124,17 +124,17 @@ private fun BottomBar(navigator: Navigator) {
             val subs = route == Routes.SUBSCRIPTIONS
             val you = route == Routes.YOU
             NavItem("Home", home, { go(Routes.HOME) }) {
-                Icon(if (home) Icons.Filled.Home else Icons.Outlined.Home, null, tint = YT.Text, modifier = Modifier.size(24.dp))
+                Icon(if (home) Icons.Filled.Home else Icons.Outlined.Home, null, tint = YT.Text, modifier = Modifier.size(30.dp))
             }
             NavItem("Shorts", shorts, { go(Routes.SHORTS) }) {
-                Icon(painterResource(if (shorts) R.drawable.ic_shorts_filled else R.drawable.ic_shorts_outline), null, tint = YT.Text, modifier = Modifier.size(24.dp))
+                Icon(painterResource(if (shorts) R.drawable.ic_shorts_filled else R.drawable.ic_shorts_outline), null, tint = YT.Text, modifier = Modifier.size(30.dp))
             }
             NavItem("Subscriptions", subs, { go(Routes.SUBSCRIPTIONS) }) {
-                Icon(if (subs) Icons.Filled.Subscriptions else Icons.Outlined.Subscriptions, null, tint = YT.Text, modifier = Modifier.size(24.dp))
+                Icon(if (subs) Icons.Filled.Subscriptions else Icons.Outlined.Subscriptions, null, tint = YT.Text, modifier = Modifier.size(28.dp))
             }
             NavItem("You", you, { go(Routes.YOU) }) {
-                Avatar(account?.avatar, 24.dp, account?.name ?: "Y",
-                    if (you) Modifier.border(1.5.dp, YT.Text, CircleShape) else Modifier)
+                Avatar(account?.avatar, 30.dp, account?.name ?: "Y",
+                    if (you) Modifier.border(2.dp, YT.Text, CircleShape) else Modifier)
             }
         }
     }
@@ -147,7 +147,5 @@ private fun RowScope.NavItem(label: String, selected: Boolean, onClick: () -> Un
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
         icon()
-        Spacer(Modifier.height(3.dp))
-        Text(label, color = YT.Text, fontSize = 10.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
     }
 }

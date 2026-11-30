@@ -12,11 +12,30 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.Fullscreen
-import androidx.compose.material.icons.outlined.FullscreenExit
+import androidx.compose.material.icons.filled.ClosedCaption
+import androidx.compose.material.icons.outlined.ClosedCaption
+import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.SlowMotionVideo
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.automirrored.outlined.VolumeOff
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -93,20 +112,44 @@ fun Scrubber(
         Canvas(Modifier.fillMaxSize()) {
             val h = 3.dp.toPx()
             val y = size.height / 2 - h / 2
-            drawRect(Color(0x66FFFFFF), Offset(0f, y), Size(size.width, h))
-            drawRect(Color(0x99FFFFFF), Offset(0f, y), Size(size.width * bufFrac, h))
+            drawRect(Color(0x4DFFFFFF), Offset(0f, y), Size(size.width, h))
+            drawRect(Color(0x80FFFFFF), Offset(0f, y), Size(size.width * bufFrac, h))
             drawRect(YT.Red, Offset(0f, y), Size(size.width * frac, h))
             if (thumb) {
-                val r = (if (drag != null) 9.dp else 6.dp).toPx()
-                drawCircle(Color.White, r, Offset((size.width * frac).coerceIn(r, size.width - r), size.height / 2))
+                val r = (if (drag != null) 10.dp else 7.dp).toPx()
+                drawCircle(YT.Red, r, Offset((size.width * frac).coerceIn(r, size.width - r), size.height / 2))
             }
         }
     }
 }
 
+/** Round translucent button used on the player (YouTube 2025 style). */
+@Composable
+private fun CircleBtn(
+    icon: ImageVector, desc: String?, size: Dp, iconSize: Dp, enabled: Boolean = true, onClick: () -> Unit,
+) {
+    Box(
+        Modifier.size(size).clip(CircleShape).background(Color(0x47000000))
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, desc, tint = if (enabled) Color.White else Color(0x66FFFFFF), modifier = Modifier.size(iconSize))
+    }
+}
+
+@Composable
+private fun TopIcon(icon: ImageVector, desc: String, size: Dp, onClick: () -> Unit) {
+    Box(Modifier.size(size + 20.dp).clip(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, desc, tint = Color.White, modifier = Modifier.size(size))
+    }
+}
+
 /**
- * Compose overlay on top of the video: tap toggles controls, double tap seeks ±10s, centre play/pause,
- * top bar (minimize / settings) and bottom bar (time, fullscreen, scrubber).
+ * Overlay on top of the video, laid out like the current YouTube app:
+ * top: minimize | CC, settings, close; centre: previous, -10, play/pause, +10, next;
+ * bottom: time pill | mute, fullscreen; red seek bar on the bottom edge.
+ * Gestures: tap = show/hide, double tap = ±10s, hold = 2x, fullscreen: left/right vertical swipe =
+ * brightness/volume with %, pinch = zoom to fill.
  */
 @Composable
 fun PlayerControls(
@@ -116,6 +159,8 @@ fun PlayerControls(
     onToggleFullscreen: () -> Unit,
     onDragDown: ((Float) -> Unit)? = null,
     onDragEnd: (() -> Unit)? = null,
+    onClose: (() -> Unit)? = null,
+    fullscreenBar: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val isPlaying by PlayerController.isPlaying.collectAsState()
@@ -125,29 +170,43 @@ fun PlayerControls(
     val duration by PlayerController.duration.collectAsState()
     val buffered by PlayerController.buffered.collectAsState()
     val details by PlayerController.details.collectAsState()
+    val captions by PlayerController.captions.collectAsState()
+    val caption by PlayerController.caption.collectAsState()
+    val cues by PlayerController.cues.collectAsState()
+    val hasPrev by Watch.hasPrevious.collectAsState()
+    val zoom by PlayerUiState.zoom.collectAsState()
 
     var visible by remember { mutableStateOf(true) }
     var tick by remember { mutableIntStateOf(0) }
     var scrub by remember { mutableStateOf<Long?>(null) }
-    // double-tap seek feedback: side (-1/+1) and accumulated seconds
     var seekSide by remember { mutableIntStateOf(0) }
     var seekTotal by remember { mutableIntStateOf(0) }
+    var muted by remember { mutableStateOf(PlayerController.player.volume == 0f) }
+    var fast by remember { mutableStateOf(false) }
+    var toastMsg by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(visible, isPlaying, tick, scrub) {
         if (visible && isPlaying && scrub == null) { delay(3000); visible = false }
     }
-    LaunchedEffect(seekTotal, seekSide) {
-        if (seekSide != 0) { delay(700); seekSide = 0; seekTotal = 0 }
-    }
-    // fullscreen only: vertical drag left = brightness, right = volume
+    LaunchedEffect(seekTotal, seekSide) { if (seekSide != 0) { delay(800); seekSide = 0; seekTotal = 0 } }
+    LaunchedEffect(toastMsg) { if (toastMsg != null) { delay(1200); toastMsg = null } }
+
     val ctx = LocalContext.current
     var hudKind by remember { mutableIntStateOf(0) } // 0 none, 1 brightness, 2 volume
     var hudValue by remember { mutableFloatStateOf(0f) }
     var hudTick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(hudTick) { if (hudTick > 0) { delay(600); hudKind = 0 } }
-    DisposableEffect(fullscreen) { onDispose { if (fullscreen) resetBrightness(ctx) } }
+    LaunchedEffect(hudTick) { if (hudTick > 0) { delay(700); hudKind = 0 } }
+    DisposableEffect(fullscreen) { onDispose { if (fullscreen) { resetBrightness(ctx); PlayerUiState.zoom.value = false } } }
     val ended = duration > 0 && position >= duration - 300 && !isPlaying && !buffering
     val live = details?.isLive == true
+
+    // sizes: bigger in fullscreen and kept away from the rounded corners / camera cutout
+    val padH = if (fullscreen) 40.dp else 4.dp
+    val padTop = if (fullscreen) 16.dp else 0.dp
+    val topIcon = if (fullscreen) 28.dp else 24.dp
+    val side = if (fullscreen) 60.dp else 50.dp
+    val main = if (fullscreen) 76.dp else 64.dp
 
     Box(
         modifier.fillMaxSize()
@@ -155,32 +214,59 @@ fun PlayerControls(
                 detectTapGestures(
                     onTap = { visible = !visible; tick++ },
                     onDoubleTap = { o ->
-                        val side = if (o.x < size.width / 2) -1 else 1
-                        seekTotal = if (seekSide == side) seekTotal + 10 else 10
-                        seekSide = side
-                        PlayerController.seekBy(side * 10_000L)
+                        val s = if (o.x < size.width / 2) -1 else 1
+                        seekTotal = if (seekSide == s) seekTotal + 10 else 10
+                        seekSide = s
+                        PlayerController.seekBy(s * 10_000L)
+                    },
+                    onPress = {
+                        // hold anywhere = 2x speed while pressed
+                        val job = scope.launch { delay(450); fast = true; PlayerController.player.setPlaybackSpeed(2f) }
+                        tryAwaitRelease()
+                        job.cancel()
+                        if (fast) { fast = false; PlayerController.player.setPlaybackSpeed(PlayerController.speed.value) }
                     },
                 )
             }
             .then(
                 if (fullscreen) Modifier.pointerInput(Unit) {
-                    var kind = 0
-                    var value = 0f
-                    detectVerticalDragGestures(
-                        onDragStart = { o ->
-                            kind = if (o.x < size.width / 2) 1 else 2
-                            value = if (kind == 1) currentBrightness(ctx) else currentVolume(ctx)
-                            hudKind = kind; hudValue = value
-                        },
-                        onDragEnd = { hudTick++ },
-                        onDragCancel = { hudTick++ },
-                        onVerticalDrag = { c, dy ->
-                            c.consume()
-                            value = (value - dy / size.height * 1.3f).coerceIn(if (kind == 1) 0.01f else 0f, 1f)
-                            if (kind == 1) setBrightness(ctx, value) else setVolume(ctx, value)
-                            hudKind = kind; hudValue = value
-                        },
-                    )
+                    awaitEachGesture {
+                        val first = awaitFirstDown(requireUnconsumed = false)
+                        var kind = 0       // 1 brightness, 2 volume, 3 pinch
+                        var value = 0f
+                        var startDist = 0f
+                        var total = Offset.Zero
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val pressed = ev.changes.filter { it.pressed }
+                            if (pressed.isEmpty()) break
+                            if (pressed.size >= 2) {
+                                val d = (pressed[0].position - pressed[1].position).getDistance()
+                                if (kind != 3) { kind = 3; startDist = d; hudKind = 0 }
+                                else if (startDist > 0f) {
+                                    val r = d / startDist
+                                    if (r > 1.15f && !PlayerUiState.zoom.value) { PlayerUiState.zoom.value = true; toastMsg = "Zoomed to fill"; startDist = d }
+                                    if (r < 0.87f && PlayerUiState.zoom.value) { PlayerUiState.zoom.value = false; toastMsg = "Original"; startDist = d }
+                                }
+                                ev.changes.forEach { it.consume() }
+                                continue
+                            }
+                            if (kind == 3) continue
+                            val c = pressed[0]
+                            total += c.positionChange()
+                            if (kind == 0 && kotlin.math.abs(total.y) > viewConfiguration.touchSlop && kotlin.math.abs(total.y) > kotlin.math.abs(total.x)) {
+                                kind = if (first.position.x < size.width / 2) 1 else 2
+                                value = if (kind == 1) currentBrightness(ctx) else currentVolume(ctx)
+                            }
+                            if (kind == 1 || kind == 2) {
+                                value = (value - c.positionChange().y / size.height * 1.4f).coerceIn(0f, 1f)
+                                if (kind == 1) setBrightness(ctx, value) else setVolume(ctx, value)
+                                hudKind = kind; hudValue = value
+                                c.consume()
+                            }
+                        }
+                        if (kind == 1 || kind == 2) hudTick++
+                    }
                 } else if (onDragDown != null) Modifier.pointerInput(Unit) {
                     detectVerticalDragGestures(
                         onDragEnd = { onDragEnd?.invoke() },
@@ -190,103 +276,167 @@ fun PlayerControls(
                 } else Modifier
             )
     ) {
-        AnimatedVisibility(visible, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize().background(Color(0x66000000))) {
+        // captions (off by default)
+        val cue = if (caption != null) Captions.at(cues, position) else null
+        if (cue != null) {
+            Text(
+                cue, color = Color.White, fontSize = if (fullscreen) 19.sp else 14.sp, textAlign = TextAlign.Center,
+                modifier = Modifier.align(Alignment.BottomCenter)
+                    .padding(bottom = if (visible) (if (fullscreen) 96.dp else 58.dp) else (if (fullscreen) 32.dp else 14.dp), start = 24.dp, end = 24.dp)
+                    .background(Color(0xBF080808)).padding(horizontal = 6.dp, vertical = 2.dp)
+            )
+        }
+
+        AnimatedVisibility(visible && !fast, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().background(Color(0x80000000))) {
                 // top bar
                 Row(
-                    Modifier.align(Alignment.TopStart).fillMaxWidth().padding(horizontal = 4.dp),
+                    Modifier.align(Alignment.TopStart).fillMaxWidth().padding(start = padH, end = padH, top = padTop),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = onMinimize) {
-                        Icon(
-                            if (fullscreen) Icons.AutoMirrored.Filled.ArrowBack else Icons.Filled.KeyboardArrowDown,
-                            "Minimize", tint = Color.White, modifier = Modifier.size(30.dp)
-                        )
-                    }
-                    Spacer(Modifier.weight(1f))
-                    IconButton(onClick = onSettings) {
-                        Icon(Icons.Outlined.Settings, "Settings", tint = Color.White, modifier = Modifier.size(24.dp))
-                    }
-                }
-                // centre
-                if (!loading && !buffering) {
-                    Box(
-                        Modifier.align(Alignment.Center).size(60.dp).clip(CircleShape).background(Color(0x66000000))
-                            .clickable { PlayerController.togglePlay(); tick++ },
-                        contentAlignment = Alignment.Center
+                    TopIcon(Icons.Rounded.KeyboardArrowDown, "Minimize", topIcon + 6.dp, onMinimize)
+                    if (fullscreen) {
+                        Column(Modifier.weight(1f).padding(start = 6.dp, end = 16.dp)) {
+                            Text(details?.title.orEmpty(), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            details?.channelName?.takeIf { it.isNotBlank() }?.let {
+                                Text("@" + it.replace(" ", ""), color = Color(0xCCFFFFFF), fontSize = 14.sp, maxLines = 1)
+                            }
+                        }
+                    } else Spacer(Modifier.weight(1f))
+                    if (captions.isNotEmpty()) TopIcon(
+                        if (caption != null) Icons.Filled.ClosedCaption else Icons.Outlined.ClosedCaption, "Captions", topIcon
                     ) {
-                        Icon(
-                            when { ended -> Icons.Filled.Replay; isPlaying -> Icons.Filled.Pause; else -> Icons.Filled.PlayArrow },
-                            null, tint = Color.White, modifier = Modifier.size(40.dp)
-                        )
+                        if (caption != null) { PlayerController.setCaption(null); toastMsg = "Captions off" }
+                        else {
+                            val c = captions.firstOrNull { it.languageTag.startsWith("en") && !it.autoGenerated }
+                                ?: captions.firstOrNull { !it.autoGenerated } ?: captions.first()
+                            PlayerController.setCaption(c); toastMsg = c.name
+                        }
+                        tick++
                     }
+                    TopIcon(Icons.Outlined.Settings, "Settings", topIcon, onSettings)
+                    if (onClose != null && !fullscreen) TopIcon(Icons.Rounded.Close, "Close", topIcon, onClose)
                 }
-                // bottom
-                Column(Modifier.align(Alignment.BottomStart).fillMaxWidth()) {
-                    Row(Modifier.padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                // centre row
+                Row(
+                    Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = if (fullscreen) 120.dp else 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CircleBtn(Icons.Rounded.SkipPrevious, "Previous", side, side * 0.55f, enabled = hasPrev) { Watch.previous() }
+                    CircleBtn(Icons.Rounded.Replay10, "Back 10 seconds", side, side * 0.6f) { PlayerController.seekBy(-10_000); tick++ }
+                    if (loading || buffering) Box(Modifier.size(main), contentAlignment = Alignment.Center) { Loading(Modifier.size(main * 0.7f)) }
+                    else CircleBtn(
+                        when { ended -> Icons.Rounded.Replay; isPlaying -> Icons.Rounded.Pause; else -> Icons.Rounded.PlayArrow },
+                        "Play/Pause", main, main * 0.68f
+                    ) { PlayerController.togglePlay(); tick++ }
+                    CircleBtn(Icons.Rounded.Forward10, "Forward 10 seconds", side, side * 0.6f) { PlayerController.seekBy(10_000); tick++ }
+                    CircleBtn(Icons.Rounded.SkipNext, "Next", side, side * 0.55f) { Watch.next() }
+                }
+                // bottom row
+                Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(bottom = if (fullscreen) 10.dp else 0.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = padH + 10.dp, end = padH + 6.dp, bottom = if (fullscreen) 4.dp else 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         if (live) {
-                            Text("LIVE", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                                modifier = Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp)).background(YT.Red).padding(horizontal = 6.dp, vertical = 2.dp))
+                            Text("LIVE", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(YT.Red).padding(horizontal = 8.dp, vertical = 3.dp))
                         } else {
                             Text(
                                 formatTime(scrub ?: position) + " / " + formatTime(duration),
-                                color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium
+                                color = Color.White, fontSize = if (fullscreen) 15.sp else 13.sp, fontWeight = FontWeight.Medium,
+                                modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0x66000000))
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
                             )
                         }
                         Spacer(Modifier.weight(1f))
-                        IconButton(onClick = onToggleFullscreen, modifier = Modifier.size(40.dp)) {
-                            Icon(if (fullscreen) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen, "Fullscreen", tint = Color.White)
+                        CircleBtn(
+                            if (muted) Icons.AutoMirrored.Outlined.VolumeOff else Icons.AutoMirrored.Outlined.VolumeUp,
+                            "Mute", if (fullscreen) 50.dp else 42.dp, if (fullscreen) 28.dp else 24.dp
+                        ) {
+                            muted = !muted; PlayerController.player.volume = if (muted) 0f else 1f; tick++
                         }
+                        Spacer(Modifier.width(12.dp))
+                        CircleBtn(
+                            if (fullscreen) Icons.Rounded.CloseFullscreen else Icons.Rounded.OpenInFull,
+                            "Fullscreen", if (fullscreen) 50.dp else 42.dp, if (fullscreen) 26.dp else 22.dp, onClick = onToggleFullscreen
+                        )
                     }
-                    Scrubber(
+                    if (!live) Scrubber(
                         position, duration, buffered, onScrub = { scrub = it },
                         onSeek = { PlayerController.seekTo(it); tick++ },
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = if (fullscreen) padH else 0.dp)
+                            .offset(y = if (fullscreen) 0.dp else 12.dp)
                     )
-                    if (!fullscreen) Spacer(Modifier.height(2.dp))
+                    if (fullscreen && fullscreenBar != null) Box(Modifier.fillMaxWidth().padding(horizontal = padH, vertical = 4.dp)) { fullscreenBar() }
                 }
             }
         }
 
-        // seek feedback
+        // double tap feedback (YouTube style arc + "10 seconds")
         if (seekSide != 0) {
             Box(
                 Modifier.align(if (seekSide < 0) Alignment.CenterStart else Alignment.CenterEnd)
-                    .fillMaxHeight().fillMaxWidth(0.4f)
-                    .background(Color(0x33FFFFFF), CircleShape),
+                    .fillMaxHeight().fillMaxWidth(0.38f)
+                    .clip(if (seekSide < 0) RoundedCornerShape(topEndPercent = 100, bottomEndPercent = 100) else RoundedCornerShape(topStartPercent = 100, bottomStartPercent = 100))
+                    .background(Color(0x33FFFFFF)),
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        if (seekSide < 0) Icons.Filled.FastRewind else Icons.Filled.FastForward,
-                        null, tint = Color.White, modifier = Modifier.size(32.dp)
-                    )
+                    Icon(if (seekSide < 0) Icons.Rounded.FastRewind else Icons.Rounded.FastForward, null, tint = Color.White, modifier = Modifier.size(30.dp))
                     Text("$seekTotal seconds", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 }
             }
         }
 
+        // hold = 2x
+        if (fast) Row(
+            Modifier.align(Alignment.TopCenter).padding(top = if (fullscreen) 28.dp else 12.dp)
+                .clip(RoundedCornerShape(50)).background(Color(0x99000000)).padding(horizontal = 14.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("2x", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.width(4.dp))
+            Icon(Icons.Rounded.FastForward, null, tint = Color.White, modifier = Modifier.size(18.dp))
+        }
+
+        // brightness / volume HUD with percentage
         if (fullscreen && hudKind != 0) {
-            Column(
-                Modifier.align(Alignment.Center).width(150.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
-                    .background(Color(0xCC1F1F1F)).padding(horizontal = 16.dp, vertical = 14.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+            Row(
+                Modifier.align(Alignment.TopCenter).padding(top = 28.dp).width(220.dp).clip(RoundedCornerShape(50))
+                    .background(Color(0xB3000000)).padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
-                    if (hudKind == 1) Icons.Filled.BrightnessMedium else if (hudValue <= 0f) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
-                    null, tint = Color.White, modifier = Modifier.size(28.dp)
+                    when {
+                        hudKind == 1 -> Icons.Rounded.LightMode
+                        hudValue <= 0f -> Icons.AutoMirrored.Rounded.VolumeOff
+                        else -> Icons.AutoMirrored.Rounded.VolumeUp
+                    },
+                    null, tint = Color.White, modifier = Modifier.size(22.dp)
                 )
-                Spacer(Modifier.height(10.dp))
-                Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(Color(0x55FFFFFF))) {
+                Spacer(Modifier.width(12.dp))
+                Box(Modifier.weight(1f).height(4.dp).clip(CircleShape).background(Color(0x55FFFFFF))) {
                     Box(Modifier.fillMaxWidth(hudValue.coerceIn(0f, 1f)).fillMaxHeight().background(Color.White))
                 }
+                Spacer(Modifier.width(12.dp))
+                Text("${(hudValue * 100).roundToInt()}%", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                    modifier = Modifier.width(44.dp), textAlign = TextAlign.End)
             }
         }
 
-        if (loading || buffering) Box(Modifier.align(Alignment.Center)) { Loading(Modifier.size(48.dp)) }
+        toastMsg?.let {
+            Text(it, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = if (fullscreen) 48.dp else 40.dp)
+                    .clip(RoundedCornerShape(8.dp)).background(Color(0xCC1A1A1A))
+                    .padding(horizontal = 18.dp, vertical = 10.dp))
+        }
+
+        if (!visible && (loading || buffering)) Box(Modifier.align(Alignment.Center)) { Loading(Modifier.size(48.dp)) }
 
         // thin progress when controls are hidden
-        if (!visible && duration > 0 && !live) {
+        if ((!visible || fast) && duration > 0 && !live) {
             Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(2.dp).background(Color(0x55FFFFFF))) {
                 Box(Modifier.fillMaxWidth((position.toFloat() / duration).coerceIn(0f, 1f)).fillMaxHeight().background(YT.Red))
             }
@@ -334,56 +484,160 @@ private fun setVolume(ctx: android.content.Context, v: Float) {
     am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, Math.round(v * max), 0)
 }
 
-private val speeds = listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
+private val speedPresets = listOf(1f, 1.25f, 1.5f, 2f, 3f)
 
-private fun speedLabel(s: Float) = if (s == 1f) "Normal" else (if (s % 1f == 0f) "${s.toInt()}" else "$s") + "x"
+private fun speedLabel(s: Float): String {
+    val t = if (s % 1f == 0f) s.toInt().toString() else ("%.2f".format(s).trimEnd('0').trimEnd('.'))
+    return t + "x"
+}
 
-/** Bottom sheet with Quality and Playback speed. */
+private fun modeLabel(mode: String) = when (mode) {
+    "auto" -> "Auto"; "saver" -> "Data saver"; "fixed" -> "Advanced"; else -> "Higher picture quality"
+}
+
+/** Floating rounded sheet like the YouTube app's player menus. */
 @OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FloatingSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss, sheetState = state,
+        containerColor = Color(0xFF212121), scrimColor = Color(0x99000000),
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.padding(horizontal = 10.dp).navigationBarsPadding().padding(bottom = 10.dp),
+        contentWindowInsets = { WindowInsets(0) },
+        dragHandle = {
+            Box(Modifier.padding(top = 10.dp, bottom = 6.dp).size(width = 40.dp, height = 4.dp).clip(CircleShape).background(Color(0xFF5F5F5F)))
+        },
+    ) {
+        Column(Modifier.fillMaxWidth().heightIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(bottom = 8.dp), content = content)
+    }
+}
+
+/** Player settings: Quality, Playback speed, Captions, Audio track (real app layout). */
 @Composable
 fun PlayerSettingsSheet(onDismiss: () -> Unit) {
     val qualities by PlayerController.qualities.collectAsState()
     val quality by PlayerController.quality.collectAsState()
+    val mode by PlayerController.qualityMode.collectAsState()
     val speed by PlayerController.speed.collectAsState()
-    var page by remember { mutableIntStateOf(0) } // 0 main, 1 quality, 2 speed
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = YT.Surface) {
-        Column(Modifier.padding(bottom = 24.dp).navigationBarsPadding()) {
-            when (page) {
-                0 -> {
-                    SheetRow("Quality", "${quality}p") { page = 1 }
-                    SheetRow("Playback speed", speedLabel(speed)) { page = 2 }
+    val captions by PlayerController.captions.collectAsState()
+    val caption by PlayerController.caption.collectAsState()
+    val tracks by PlayerController.audioTracks.collectAsState()
+    val track by PlayerController.audioTrack.collectAsState()
+    var page by remember { mutableIntStateOf(0) } // 0 main, 1 quality, 2 advanced, 3 speed, 4 captions, 5 audio
+    val q = if (quality > 0) " (${quality}p)" else ""
+
+    FloatingSheet(onDismiss) {
+        when (page) {
+            0 -> {
+                MenuRow(Icons.Rounded.Tune, "Quality", modeLabel(mode) + q) { page = 1 }
+                MenuRow(Icons.Outlined.SlowMotionVideo, "Playback speed", speedLabel(speed)) { page = 3 }
+                MenuRow(Icons.Outlined.ClosedCaption, "Captions", if (captions.isEmpty()) "Unavailable" else caption?.name ?: "Off", chevron = captions.isNotEmpty()) {
+                    if (captions.isNotEmpty()) page = 4
                 }
-                1 -> {
-                    SheetHeader("Quality") { page = 0 }
-                    qualities.forEach { h ->
-                        SheetRow("${h}p", null, selected = h == quality) { PlayerController.setQuality(h); onDismiss() }
+                if (tracks.size > 1) MenuRow(Icons.Outlined.RecordVoiceOver, "Audio track", tracks.firstOrNull { it.first == track }?.second ?: "Original") { page = 5 }
+            }
+            1 -> {
+                Row(Modifier.padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Quality for current video", fontSize = 17.sp, color = YT.Text)
+                    if (quality > 0) Text("  •  ${quality}p", fontSize = 17.sp, color = YT.TextSecondary)
+                }
+                CheckRow("Auto (recommended)", "Adjusts to give you the best experience for your conditions", mode == "auto") { PlayerController.setQualityMode("auto"); onDismiss() }
+                CheckRow("Higher picture quality", "Uses more data", mode == "high") { PlayerController.setQualityMode("high"); onDismiss() }
+                CheckRow("Data saver", "Lower picture quality", mode == "saver") { PlayerController.setQualityMode("saver"); onDismiss() }
+                CheckRow("Advanced", "Select a specific resolution", mode == "fixed") { page = 2 }
+                HorizontalDivider(color = Color(0xFF3F3F3F), modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+                Text(
+                    "This selection only applies to the current video. For all videos, go to Settings > Video quality preferences.",
+                    fontSize = 14.sp, color = YT.Text, lineHeight = 19.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
+                )
+            }
+            2 -> {
+                SheetTitle("Advanced") { page = 1 }
+                qualities.forEach { h ->
+                    CheckRow("${h}p" + (if (h >= 2160) " 4K" else if (h >= 720) " HD" else ""), null, mode == "fixed" && h == quality) {
+                        PlayerController.setQuality(h); onDismiss()
                     }
                 }
-                else -> {
-                    SheetHeader("Playback speed") { page = 0 }
-                    speeds.forEach { s ->
-                        SheetRow(speedLabel(s), null, selected = s == speed) { PlayerController.setSpeed(s); onDismiss() }
+            }
+            3 -> {
+                SheetTitle("Playback speed") { page = 0 }
+                Text(speedLabel(speed).replace("x", "") .let { if (it.contains('.')) it else "$it.0" } + "x",
+                    fontSize = 26.sp, fontWeight = FontWeight.Bold, color = YT.Text,
+                    modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 6.dp, bottom = 6.dp))
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CircleBtnSmall(Icons.Rounded.Remove) { PlayerController.setSpeed((((speed - 0.05f) * 20).roundToInt() / 20f).coerceAtLeast(0.25f)) }
+                    Slider(
+                        value = speed, onValueChange = { PlayerController.setSpeed((it * 20).roundToInt() / 20f) },
+                        valueRange = 0.25f..4f, modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                        colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.White, inactiveTrackColor = Color(0xFF5F5F5F)),
+                    )
+                    CircleBtnSmall(Icons.Rounded.Add) { PlayerController.setSpeed((((speed + 0.05f) * 20).roundToInt() / 20f).coerceAtMost(4f)) }
+                }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    speedPresets.forEach { s ->
+                        val sel = kotlin.math.abs(s - speed) < 0.01f
+                        Box(
+                            Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(50))
+                                .background(if (sel) Color(0xFFF1F1F1) else Color(0xFF3A3A3A))
+                                .clickable { PlayerController.setSpeed(s) },
+                            contentAlignment = Alignment.Center
+                        ) { Text(if (s % 1f == 0f) "%.1f".format(s) else speedLabel(s).dropLast(1), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = if (sel) YT.Bg else YT.Text) }
                     }
                 }
+            }
+            4 -> {
+                SheetTitle("Captions") { page = 0 }
+                CheckRow("Off", null, caption == null) { PlayerController.setCaption(null); onDismiss() }
+                captions.forEach { c -> CheckRow(c.name, null, caption?.url == c.url) { PlayerController.setCaption(c); onDismiss() } }
+            }
+            else -> {
+                tracks.forEach { (id, name) -> CheckRow(name, null, id == track) { PlayerController.setAudioTrack(id); onDismiss() } }
+                HorizontalDivider(color = Color(0xFF3F3F3F), modifier = Modifier.padding(vertical = 6.dp))
+                Text("Dubbed tracks may be AI-generated by YouTube", fontSize = 14.sp, color = YT.TextSecondary,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp))
             }
         }
     }
 }
 
 @Composable
-private fun SheetHeader(title: String, onBack: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onBack).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = YT.Text)
-        Spacer(Modifier.width(16.dp))
-        Text(title, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = YT.Text)
+private fun CircleBtnSmall(icon: ImageVector, onClick: () -> Unit) {
+    Box(Modifier.size(40.dp).clip(CircleShape).background(Color(0xFF3A3A3A)).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, null, tint = YT.Text, modifier = Modifier.size(22.dp))
     }
 }
 
 @Composable
-private fun SheetRow(title: String, value: String?, selected: Boolean = false, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.width(32.dp)) { if (selected) Icon(Icons.Filled.Check, null, tint = YT.Text) }
-        Text(title, fontSize = 15.sp, color = YT.Text, modifier = Modifier.weight(1f))
-        if (value != null) Text(value, fontSize = 14.sp, color = YT.TextSecondary)
+private fun SheetTitle(title: String, onBack: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onBack).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, tint = YT.Text)
+        Spacer(Modifier.width(16.dp))
+        Text(title, fontSize = 17.sp, fontWeight = FontWeight.Medium, color = YT.Text)
+    }
+}
+
+@Composable
+private fun MenuRow(icon: ImageVector, title: String, value: String?, chevron: Boolean = true, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = YT.Text, modifier = Modifier.size(26.dp))
+        Spacer(Modifier.width(20.dp))
+        Text(title, fontSize = 17.sp, color = YT.Text)
+        Spacer(Modifier.width(12.dp))
+        Text(value ?: "", fontSize = 15.sp, color = YT.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+        if (chevron) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = YT.TextSecondary, modifier = Modifier.size(22.dp))
+    }
+}
+
+@Composable
+private fun CheckRow(title: String, subtitle: String?, selected: Boolean, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(44.dp)) { if (selected) Icon(Icons.Rounded.Check, null, tint = YT.Text, modifier = Modifier.size(26.dp)) }
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 17.sp, color = YT.Text)
+            if (subtitle != null) Text(subtitle, fontSize = 14.sp, color = YT.TextSecondary, lineHeight = 18.sp)
+        }
     }
 }

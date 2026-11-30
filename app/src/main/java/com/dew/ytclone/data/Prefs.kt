@@ -8,10 +8,15 @@ import com.dew.ytclone.App
 object Prefs {
     private val sp: SharedPreferences by lazy { App.instance.getSharedPreferences("settings", Context.MODE_PRIVATE) }
 
-    /** "auto", "1080", "720", "480", "360" */
+    /** "high" (default, highest available), "auto", "saver" or a fixed height like "1080" */
     var defaultQuality: String
-        get() = sp.getString("quality", "720") ?: "720"
-        set(v) { sp.edit().putString("quality", v).apply() }
+        get() = sp.getString("quality2", "high") ?: "high"
+        set(v) { sp.edit().putString("quality2", v).apply() }
+
+    /** Gemini API key for "Ask about this video" (stored only on this phone). */
+    var geminiKey: String
+        get() = sp.getString("gemini_key", "") ?: ""
+        set(v) { sp.edit().putString("gemini_key", v.trim()).apply() }
 
     var autoplay: Boolean
         get() = sp.getBoolean("autoplay", true)

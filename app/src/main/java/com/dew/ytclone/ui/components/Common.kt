@@ -13,7 +13,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
@@ -49,7 +49,8 @@ fun Avatar(url: String?, size: Dp, name: String = "", modifier: Modifier = Modif
 fun Badge(text: String, modifier: Modifier = Modifier, bg: Color = YT.Overlay) {
     Text(
         text, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium,
-        modifier = modifier.clip(RoundedCornerShape(4.dp)).background(bg).padding(horizontal = 4.dp, vertical = 1.dp)
+        modifier = modifier.clip(RoundedCornerShape(6.dp)).background(if (bg == YT.Overlay) Color(0xB3000000) else bg)
+            .padding(horizontal = 6.dp, vertical = 2.dp)
     )
 }
 
@@ -104,23 +105,25 @@ fun ChipRow(chips: List<String>, selected: Int, onSelect: (Int) -> Unit, modifie
 @Composable
 fun VideoCard(v: VideoItem, onMore: (() -> Unit)? = null) {
     val nav = LocalNavigator.current
-    Column(Modifier.fillMaxWidth().clickable { nav.video(v) }.padding(bottom = 16.dp)) {
+    Column(Modifier.fillMaxWidth().clickable { nav.video(v) }.padding(bottom = 22.dp)) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(YT.Chip)) {
             AsyncImage(v.thumbnail, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             when {
-                v.isLive -> Badge("LIVE", Modifier.align(Alignment.BottomEnd).padding(8.dp), bg = YT.Red)
-                v.duration != null -> Badge(v.duration, Modifier.align(Alignment.BottomEnd).padding(8.dp))
+                v.isLive -> Badge("LIVE", Modifier.align(Alignment.BottomEnd).padding(10.dp), bg = YT.Red)
+                v.duration != null -> Badge(v.duration, Modifier.align(Alignment.BottomEnd).padding(10.dp))
             }
             v.progress?.let { ProgressLine(it, Modifier.align(Alignment.BottomStart)) }
         }
-        Row(Modifier.padding(start = 12.dp, top = 10.dp, end = 4.dp)) {
-            Avatar(v.channelAvatar, 36.dp, v.channelName,
+        Row(Modifier.padding(start = 14.dp, top = 12.dp, end = 4.dp)) {
+            Avatar(v.channelAvatar, 40.dp, v.channelName,
                 Modifier.clickable(enabled = v.channelId != null) { v.channelId?.let { nav.channel(it) } })
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text(v.title, style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp, lineHeight = 20.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(listOf(v.channelName, v.meta).filter { it.isNotBlank() }.joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(v.title, fontSize = 16.sp, lineHeight = 21.sp, color = YT.Text, fontWeight = FontWeight.Medium,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(3.dp))
+                Text(listOf(v.channelName, v.meta.replace(" · ", "  ·  ")).filter { it.isNotBlank() }.joinToString("  ·  "),
+                    fontSize = 13.sp, color = YT.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             MoreButton(v, onMore)
         }
@@ -131,18 +134,20 @@ fun VideoCard(v: VideoItem, onMore: (() -> Unit)? = null) {
 @Composable
 fun CompactVideoCard(v: VideoItem, index: Int? = null, onMore: (() -> Unit)? = null) {
     val nav = LocalNavigator.current
-    Row(Modifier.fillMaxWidth().clickable { nav.video(v) }.padding(horizontal = 12.dp, vertical = 6.dp)) {
+    Row(Modifier.fillMaxWidth().clickable { nav.video(v) }.padding(start = 14.dp, end = 2.dp, top = 6.dp, bottom = 6.dp)) {
         index?.let { Text("$it", style = MaterialTheme.typography.bodySmall, modifier = Modifier.width(20.dp).align(Alignment.CenterVertically)) }
-        Box(Modifier.width(160.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(YT.Chip)) {
+        Box(Modifier.width(172.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(YT.Chip)) {
             AsyncImage(v.thumbnail, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            v.duration?.let { Badge(it, Modifier.align(Alignment.BottomEnd).padding(4.dp)) }
+            v.duration?.let { Badge(it, Modifier.align(Alignment.BottomEnd).padding(6.dp)) }
             v.progress?.let { ProgressLine(it, Modifier.align(Alignment.BottomStart)) }
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(v.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(v.channelName, style = MaterialTheme.typography.bodySmall, maxLines = 1)
-            if (v.meta.isNotBlank()) Text(v.meta, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+            Text(v.title, fontSize = 16.sp, lineHeight = 21.sp, color = YT.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(3.dp))
+            Text(v.channelName, fontSize = 13.sp, color = YT.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (v.meta.isNotBlank()) Text(v.meta.replace(" views", "").replace(" · ", "   ").let { if (v.views != null) "▷$it" else it },
+                fontSize = 13.sp, color = YT.TextSecondary, maxLines = 1)
         }
         MoreButton(v, onMore)
     }
@@ -163,7 +168,7 @@ fun MoreButton(v: VideoItem, onMore: (() -> Unit)? = null) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     Box {
         IconButton(onClick = { onMore?.invoke() ?: run { open = true } }, modifier = Modifier.size(36.dp)) {
-            Icon(Icons.Filled.MoreVert, null, tint = YT.Text, modifier = Modifier.size(20.dp))
+            Icon(Icons.Filled.MoreHoriz, null, tint = YT.Text, modifier = Modifier.size(22.dp))
         }
         DropdownMenu(open, { open = false }, containerColor = YT.Surface) {
             DropdownMenuItem(text = { Text("Save to Watch later") }, onClick = {
@@ -184,7 +189,7 @@ fun ShortCard(v: VideoItem, modifier: Modifier = Modifier) {
     val nav = LocalNavigator.current
     Box(modifier.aspectRatio(9f / 16f).clip(RoundedCornerShape(12.dp)).background(YT.Chip).clickable { nav.shorts(v.id) }) {
         AsyncImage(v.thumbnail, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        Icon(Icons.Outlined.MoreVert, null, tint = Color.White, modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(20.dp))
+        Icon(Icons.Filled.MoreHoriz, null, tint = Color.White, modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(20.dp))
         Box(Modifier.align(Alignment.BottomStart).fillMaxWidth()
             .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000))))
             .padding(8.dp)) {
