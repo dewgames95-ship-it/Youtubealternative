@@ -34,6 +34,8 @@ class ScreenshotTest {
         rule.mainClock.autoAdvance = false
         rule.setContent { YTTheme { AppRoot() } }
         val nav = Navigator.last!!
+        rule.mainClock.advanceTimeBy(300)
+        rule.onRoot().captureRoboImage("../screenshots/00_skeleton.png")
         shot("01_home", 15)
         rule.runOnUiThread { nav.nav.navigate("subscriptions") }
         shot("01b_subscriptions", 8)

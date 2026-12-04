@@ -190,6 +190,12 @@ object Repository {
             publishDate = instant?.let { java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy").withZone(java.time.ZoneId.systemDefault()).format(it) },
             subtitles = subs,
             chapters = runCatching { info.streamSegments.map { it.startTimeSeconds to it.title } }.getOrDefault(emptyList()),
+            storyboard = runCatching {
+                // biggest frames that are still small enough to load quickly
+                info.previewFrames.filter { it.urls.isNotEmpty() }.sortedBy { it.frameWidth }
+                    .let { l -> l.lastOrNull { it.frameWidth <= 200 } ?: l.firstOrNull() }
+                    ?.let { Storyboard(it.urls, it.frameWidth, it.frameHeight, it.framesPerPageX, it.framesPerPageY, it.durationPerFrame, it.totalCount) }
+            }.getOrNull(),
             durationSec = info.duration,
             isLive = info.streamType == StreamType.LIVE_STREAM || info.streamType == StreamType.AUDIO_LIVE_STREAM,
             thumbnail = best(info.thumbnails) ?: "https://i.ytimg.com/vi/$videoId/hqdefault.jpg",

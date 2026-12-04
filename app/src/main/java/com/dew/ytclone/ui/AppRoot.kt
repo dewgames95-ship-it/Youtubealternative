@@ -1,7 +1,18 @@
 package com.dew.ytclone.ui
 
 import android.net.Uri
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalView
+import com.dew.ytclone.ui.components.Haptics
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -75,7 +86,14 @@ fun AppRoot() {
                 containerColor = YT.Bg,
                 bottomBar = { BottomBar(navigator) },
             ) { pad ->
-                NavHost(nav, Routes.HOME, Modifier.padding(pad).consumeWindowInsets(pad)) {
+                NavHost(
+                    nav, Routes.HOME, Modifier.padding(pad).consumeWindowInsets(pad),
+                    // native fade-through (also drives the predictive back gesture preview)
+                    enterTransition = { fadeIn(tween(220, delayMillis = 60)) + scaleIn(tween(260), initialScale = 0.96f) },
+                    exitTransition = { fadeOut(tween(120)) },
+                    popEnterTransition = { fadeIn(tween(220, delayMillis = 40)) },
+                    popExitTransition = { fadeOut(tween(160)) + scaleOut(tween(220), targetScale = 0.94f) },
+                ) {
                     composable(Routes.HOME) { HomeScreen() }
                     composable("${Routes.SHORTS}?id={id}", arguments = listOf(navArgument("id") { type = NavType.StringType; nullable = true })) {
                         ShortsScreen(it.arguments?.getString("id"))
@@ -142,10 +160,21 @@ private fun BottomBar(navigator: Navigator) {
 
 @Composable
 private fun RowScope.NavItem(label: String, selected: Boolean, onClick: () -> Unit, icon: @Composable () -> Unit) {
+    val scale = remember { Animatable(1f) }
+    val scope = rememberCoroutineScope()
+    val view = LocalView.current
     Column(
-        Modifier.weight(1f).fillMaxHeight().clickable(onClick = onClick),
+        Modifier.weight(1f).fillMaxHeight().clickable(
+            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+            indication = ripple(bounded = false, radius = 30.dp, color = YT.Text),
+        ) {
+            Haptics.tick(view)
+            // real app: the icon pops when tapped
+            scope.launch { scale.snapTo(0.82f); scale.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = 700f)) }
+            onClick()
+        },
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
-        icon()
+        Box(Modifier.graphicsLayer { scaleX = scale.value; scaleY = scale.value }) { icon() }
     }
 }

@@ -1,5 +1,7 @@
 package com.dew.ytclone.player
 
+import androidx.compose.ui.draw.drawBehind
+
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
@@ -67,8 +69,44 @@ fun WatchPanel(bottomBarHeight: Dp) {
         return
     }
 
-    ExpandedPage(v, expanded)
+    val origin by Watch.origin.collectAsState()
+    ExpandedPage(v, expanded, fromThumb = origin != null)
     if (!expanded && !shortsActive) MiniPlayer(v, bottomBarHeight)
+    GrowFromThumbnail(v)
+}
+
+/**
+ * Shared-element style open: the tapped thumbnail flies from the card into the player slot,
+ * while the watch page fades in underneath (like the YouTube app).
+ */
+@Composable
+private fun GrowFromThumbnail(v: VideoItem) {
+    val from = Watch.origin.collectAsState().value ?: return
+    val prog = remember(from) { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(from) {
+        prog.animateTo(1f, androidx.compose.animation.core.tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+        Watch.origin.value = null
+    }
+    val density = LocalDensity.current
+    val top = WindowInsets.statusBars.getTop(density).toFloat()
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val w = constraints.maxWidth.toFloat()
+        val to = androidx.compose.ui.geometry.Rect(0f, top, w, top + w * 9f / 16f)
+        val p = prog.value
+        val r = androidx.compose.ui.geometry.lerp(from, to, p)
+        val alpha = if (p < 0.85f) 1f else (1f - (p - 0.85f) / 0.15f)
+        with(density) {
+            coil3.compose.AsyncImage(
+                v.thumbnail, null,
+                Modifier.offset { androidx.compose.ui.unit.IntOffset(r.left.toInt(), r.top.toInt()) }
+                    .size(r.width.toDp(), r.height.toDp())
+                    .graphicsLayer { this.alpha = alpha }
+                    .clip(androidx.compose.foundation.shape.RoundedCornerShape((12f * (1 - p)).dp))
+                    .background(Color.Black),
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            )
+        }
+    }
 }
 
 private fun setFullscreenWindow(ctx: android.content.Context, on: Boolean) {
@@ -88,7 +126,7 @@ private fun setFullscreenWindow(ctx: android.content.Context, on: Boolean) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ExpandedPage(video: VideoItem, expanded: Boolean) {
+private fun ExpandedPage(video: VideoItem, expanded: Boolean, fromThumb: Boolean = false) {
     val ctx = LocalContext.current
     val density = LocalDensity.current
     val config = LocalConfiguration.current
@@ -132,9 +170,20 @@ private fun ExpandedPage(video: VideoItem, expanded: Boolean) {
     val landscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE
     val fillPlayer = fullscreen || (landscape && expanded)
 
+    // ambient mode glow (colour of the thumbnail)
+    var ambientTarget by remember(video.id) { mutableStateOf(Color.Transparent) }
+    LaunchedEffect(video.id, d?.thumbnail) {
+        val url = d?.thumbnail ?: video.thumbnail
+        Ambient.color(ctx, url)?.let { ambientTarget = Color(it) }
+    }
+    val statusTop = WindowInsets.statusBars.getTop(density).toFloat()
+    val ambient by androidx.compose.animation.animateColorAsState(ambientTarget, androidx.compose.animation.core.tween(700), label = "ambient")
+
     AnimatedVisibility(
         visible = expanded,
-        enter = slideInVertically(androidx.compose.animation.core.tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { it } +
+        enter = if (fromThumb) androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(260, delayMillis = 60)) +
+            androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(300), initialScale = 0.97f)
+        else slideInVertically(androidx.compose.animation.core.tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { it } +
             androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200)),
         exit = slideOutVertically(androidx.compose.animation.core.tween(250, easing = androidx.compose.animation.core.FastOutLinearInEasing)) { it } +
             androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(250)),
@@ -142,6 +191,16 @@ private fun ExpandedPage(video: VideoItem, expanded: Boolean) {
         Column(
             Modifier.fillMaxSize().background(YT.Bg)
                 .graphicsLayer { translationY = dragY.coerceAtLeast(0f) }
+                .drawBehind {
+                    if (!fillPlayer && ambient.alpha > 0f) {
+                        val playerBottom = size.width * 9f / 16f + statusTop
+                        drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(
+                            0f to ambient.copy(alpha = 0.30f),
+                            (playerBottom / size.height) to ambient.copy(alpha = 0.24f),
+                            ((playerBottom + 320.dp.toPx()) / size.height).coerceAtMost(1f) to Color.Transparent,
+                        ))
+                    }
+                }
         ) {
             val controls: @Composable () -> Unit = {
                 if (webFallback) {
@@ -173,8 +232,8 @@ private fun ExpandedPage(video: VideoItem, expanded: Boolean) {
                     controls()
                 }
             } else {
-                Box(Modifier.fillMaxWidth().background(Color.Black).statusBarsPadding()) {
-                    Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+                Box(Modifier.fillMaxWidth().statusBarsPadding()) {
+                    Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
                         VideoSurface(Modifier.fillMaxSize())
                         controls()
                     }
@@ -188,7 +247,7 @@ private fun ExpandedPage(video: VideoItem, expanded: Boolean) {
                         when {
                             d != null -> items(d.related.size) { FeedItemView(d.related[it]) }
                             error != null && !loading -> item { ErrorView(error ?: "", { PlayerController.retry() }) }
-                            else -> item { com.dew.ytclone.ui.components.Loading() }
+                            else -> item { com.dew.ytclone.ui.components.SkeletonFeed(3) }
                         }
                     }
                     androidx.compose.animation.AnimatedVisibility(

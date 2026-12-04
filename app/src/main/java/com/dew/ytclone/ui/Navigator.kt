@@ -10,7 +10,7 @@ import com.dew.ytclone.player.Watch
 class Navigator(val nav: NavHostController) {
     init { last = this }
     companion object { /** most recent navigator (used by screenshot tests) */ var last: Navigator? = null }
-    fun video(v: VideoItem) { if (v.isShort) shorts(v.id) else Watch.open(v) }
+    fun video(v: VideoItem, from: androidx.compose.ui.geometry.Rect? = null) { if (v.isShort) shorts(v.id) else Watch.open(v, from) }
     fun videoId(id: String) = Watch.open(VideoItem(id = id, title = ""))
     fun shorts(startId: String? = null) = nav.navigate(if (startId == null) Routes.SHORTS else "${Routes.SHORTS}?id=$startId")
     fun channel(idOrUrl: String) { Watch.minimize(); nav.navigate("channel/${Uri.encode(idOrUrl)}") }

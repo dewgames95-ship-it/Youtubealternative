@@ -366,11 +366,19 @@ private fun ShortPage(video: VideoItem, isCurrent: Boolean, cache: MutableMap<St
 
 @Composable
 private fun ShortAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, flip: Boolean = false, onClick: () -> Unit) {
+    // tap pop + haptic like the real Shorts buttons
+    val pop = remember { androidx.compose.animation.core.Animatable(1f) }
+    val sc = rememberCoroutineScope()
+    val hv = androidx.compose.ui.platform.LocalView.current
     Column(
-        Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick),
+        Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+            com.dew.ytclone.ui.components.Haptics.click(hv)
+            sc.launch { pop.snapTo(0.75f); pop.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.4f, stiffness = 600f)) }
+            onClick()
+        },
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(48.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }, contentAlignment = Alignment.Center) {
             Icon(icon, label, tint = Color.White, modifier = Modifier.size(34.dp).graphicsLayer { if (flip) scaleX = -1f })
         }
         Text(label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1,

@@ -1,5 +1,11 @@
 package com.dew.ytclone.player
 
+import androidx.compose.foundation.border
+
+import coil3.toBitmap
+
+import androidx.compose.ui.graphics.asImageBitmap
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -85,6 +91,7 @@ fun Scrubber(
     position: Long, duration: Long, buffered: Long,
     onScrub: (Long?) -> Unit, onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier, thumb: Boolean = true, chapters: List<Long> = emptyList(),
+    storyboard: com.dew.ytclone.data.model.Storyboard? = null,
 ) {
     var drag by remember { mutableStateOf<Float?>(null) }
     val frac = drag ?: if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
@@ -125,6 +132,58 @@ fun Scrubber(
                 val r = (if (drag != null) 10.dp else 7.dp).toPx()
                 drawCircle(YT.Red, r, Offset((size.width * frac).coerceIn(r, size.width - r), size.height / 2))
             }
+        }
+        // seek preview: storyboard frame + time above the finger (like the YouTube app)
+        val d = drag
+        if (d != null && duration > 0) {
+            val posMs = (d * duration).toLong()
+            val pw = 160.dp; val ph = 90.dp
+            val x = (maxWidth * d - pw / 2).coerceIn(0.dp, (maxWidth - pw).coerceAtLeast(0.dp))
+            Column(
+                Modifier.wrapContentSize(unbounded = true, align = Alignment.TopStart)
+                    .offset(x = x, y = -(ph + 34.dp)),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                val frame = storyboard?.frameAt(posMs)
+                if (frame != null) StoryboardFrame(storyboard, frame, Modifier.size(pw, ph))
+                Text(formatTime(posMs), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(top = 4.dp).clip(RoundedCornerShape(50)).background(Color(0x99000000))
+                        .padding(horizontal = 8.dp, vertical = 2.dp))
+            }
+        }
+    }
+}
+
+/** Sprite sheets already downloaded for seek previews (url -> bitmap). */
+private val sheetCache = object : LinkedHashMap<String, androidx.compose.ui.graphics.ImageBitmap>(8, 0.75f, true) {
+    override fun removeEldestEntry(e: MutableMap.MutableEntry<String, androidx.compose.ui.graphics.ImageBitmap>?) = size > 12
+}
+
+@Composable
+private fun StoryboardFrame(sb: com.dew.ytclone.data.model.Storyboard, frame: Triple<String, Int, Int>, modifier: Modifier) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var sheet by remember(frame.first) { mutableStateOf(sheetCache[frame.first]) }
+    LaunchedEffect(frame.first) {
+        if (sheet != null) return@LaunchedEffect
+        val req = coil3.request.ImageRequest.Builder(ctx).data(frame.first).size(coil3.size.Size.ORIGINAL).build()
+        val img = (coil3.SingletonImageLoader.get(ctx).execute(req) as? coil3.request.SuccessResult)?.image ?: return@LaunchedEffect
+        val bmp = img.toBitmap().asImageBitmap()
+        sheetCache[frame.first] = bmp; sheet = bmp
+    }
+    Box(modifier.clip(RoundedCornerShape(8.dp)).background(Color.Black).border(1.5.dp, Color.White, RoundedCornerShape(8.dp))) {
+        val bmp = sheet ?: return@Box
+        Canvas(Modifier.fillMaxSize()) {
+            // loaded at original size, so frame coords map 1:1 (the last sheet may be smaller)
+            val sx = 1f; val sy = 1f
+            val ox = (frame.second * sx).toInt(); val oy = (frame.third * sy).toInt()
+            val fw = (sb.frameW * sx).toInt().coerceAtMost(bmp.width - ox); val fh = (sb.frameH * sy).toInt().coerceAtMost(bmp.height - oy)
+            if (fw <= 0 || fh <= 0) return@Canvas
+            drawImage(
+                bmp,
+                srcOffset = androidx.compose.ui.unit.IntOffset(ox, oy),
+                srcSize = androidx.compose.ui.unit.IntSize(fw, fh),
+                dstSize = androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt()),
+            )
         }
     }
 }
@@ -207,6 +266,7 @@ fun PlayerControls(
     LaunchedEffect(hudTick) { if (hudTick > 0) { delay(700); hudKind = 0 } }
     DisposableEffect(fullscreen) { onDispose { if (fullscreen) { resetBrightness(ctx); PlayerUiState.zoomScale.value = 1f } } }
     LaunchedEffect(sbMsg) { sbMsg?.let { toastMsg = it; PlayerController.message.value = null } }
+    val hapticView = androidx.compose.ui.platform.LocalView.current
     val ended = duration > 0 && position >= duration - 300 && !isPlaying && !buffering
     val live = details?.isLive == true
 
@@ -226,11 +286,12 @@ fun PlayerControls(
                         val s = if (o.x < size.width / 2) -1 else 1
                         seekTotal = if (seekSide == s) seekTotal + 10 else 10
                         seekSide = s
+                        com.dew.ytclone.ui.components.Haptics.tick(hapticView)
                         PlayerController.seekBy(s * 10_000L)
                     },
                     onPress = {
                         // hold anywhere = 2x speed while pressed
-                        val job = scope.launch { delay(450); if (!pinching) { fast = true; PlayerController.player.setPlaybackSpeed(2f) } }
+                        val job = scope.launch { delay(450); if (!pinching) { fast = true; com.dew.ytclone.ui.components.Haptics.long(hapticView); PlayerController.player.setPlaybackSpeed(2f) } }
                         tryAwaitRelease()
                         job.cancel()
                         if (fast) { fast = false; PlayerController.player.setPlaybackSpeed(PlayerController.speed.value) }
@@ -284,6 +345,7 @@ fun PlayerControls(
                             val bAr = size.width.toFloat() / size.height.coerceAtLeast(1)
                             val fill = if (bAr > vAr) bAr / vAr else vAr / bAr
                             val sc = PlayerUiState.zoomScale.value
+                            com.dew.ytclone.ui.components.Haptics.confirm(hapticView)
                             when {
                                 sc < 1.08f -> { PlayerUiState.zoomScale.value = 1f; toastMsg = "Original" }
                                 kotlin.math.abs(sc - fill) < 0.12f * fill -> { PlayerUiState.zoomScale.value = fill; toastMsg = "Zoomed to fill" }
@@ -408,6 +470,7 @@ fun PlayerControls(
                     }
                     if (!live) Scrubber(
                         position, duration, buffered, onScrub = { scrub = it }, chapters = chapters.map { it.first * 1000L },
+                        storyboard = details?.storyboard,
                         onSeek = { PlayerController.seekTo(it); tick++ },
                         modifier = Modifier.fillMaxWidth().padding(horizontal = if (fullscreen) padH else 0.dp)
                             .offset(y = if (fullscreen) 0.dp else 12.dp)

@@ -22,6 +22,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -87,7 +89,7 @@ fun YTChip(text: String, selected: Boolean, onClick: () -> Unit) {
         fontSize = 14.sp, fontWeight = FontWeight.Medium,
         modifier = Modifier.clip(RoundedCornerShape(8.dp))
             .background(if (selected) YT.ChipSelected else YT.Chip)
-            .clickable(onClick = onClick)
+            .pressable(0.94f, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 6.dp)
     )
 }
@@ -105,14 +107,18 @@ fun ChipRow(chips: List<String>, selected: Int, onSelect: (Int) -> Unit, modifie
 @Composable
 fun VideoCard(v: VideoItem, onMore: (() -> Unit)? = null) {
     val nav = LocalNavigator.current
-    Column(Modifier.fillMaxWidth().clickable { nav.video(v) }.padding(bottom = 22.dp)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(YT.Chip)) {
+    var menu by remember { mutableStateOf(false) }
+    if (menu) VideoMenuSheet(v) { menu = false }
+    val thumb = remember { arrayOfNulls<androidx.compose.ui.geometry.Rect>(1) }
+    Column(Modifier.fillMaxWidth().pressable(0.98f, onLongClick = { menu = true }) { nav.video(v, thumb[0]) }.padding(bottom = 22.dp)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(YT.Chip)
+            .onGloballyPositioned { thumb[0] = it.boundsInWindow() }) {
             AsyncImage(v.thumbnail, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             when {
                 v.isLive -> Badge("LIVE", Modifier.align(Alignment.BottomEnd).padding(10.dp), bg = YT.Red)
                 v.duration != null -> Badge(v.duration, Modifier.align(Alignment.BottomEnd).padding(10.dp))
             }
-            v.progress?.let { ProgressLine(it, Modifier.align(Alignment.BottomStart)) }
+            watched(v)?.let { ProgressLine(it, Modifier.align(Alignment.BottomStart)) }
         }
         Row(Modifier.padding(start = 14.dp, top = 12.dp, end = 4.dp)) {
             Avatar(v.channelAvatar, 40.dp, v.channelName,
@@ -125,21 +131,28 @@ fun VideoCard(v: VideoItem, onMore: (() -> Unit)? = null) {
                 Text(listOf(v.channelName, v.meta.replace(" · ", "  ·  ")).filter { it.isNotBlank() }.joinToString("  ·  "),
                     fontSize = 13.sp, color = YT.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            MoreButton(v, onMore)
+            MoreButton(v, onMore ?: { menu = true })
         }
     }
 }
+
+/** Watched fraction: YouTube's own (history) or this app's resume position. */
+fun watched(v: VideoItem): Float? = v.progress ?: if (v.isLive) null else com.dew.ytclone.player.ResumeStore.fraction(v.id)
 
 /** Horizontal compact card (thumbnail left) used in History lists, playlists, related on tablets. */
 @Composable
 fun CompactVideoCard(v: VideoItem, index: Int? = null, onMore: (() -> Unit)? = null) {
     val nav = LocalNavigator.current
-    Row(Modifier.fillMaxWidth().clickable { nav.video(v) }.padding(start = 14.dp, end = 2.dp, top = 6.dp, bottom = 6.dp)) {
+    var menu by remember { mutableStateOf(false) }
+    if (menu) VideoMenuSheet(v) { menu = false }
+    val thumb = remember { arrayOfNulls<androidx.compose.ui.geometry.Rect>(1) }
+    Row(Modifier.fillMaxWidth().pressable(0.98f, onLongClick = { menu = true }) { nav.video(v, thumb[0]) }.padding(start = 14.dp, end = 2.dp, top = 6.dp, bottom = 6.dp)) {
         index?.let { Text("$it", style = MaterialTheme.typography.bodySmall, modifier = Modifier.width(20.dp).align(Alignment.CenterVertically)) }
-        Box(Modifier.width(172.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(YT.Chip)) {
+        Box(Modifier.width(172.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(YT.Chip)
+            .onGloballyPositioned { thumb[0] = it.boundsInWindow() }) {
             AsyncImage(v.thumbnail, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             v.duration?.let { Badge(it, Modifier.align(Alignment.BottomEnd).padding(6.dp)) }
-            v.progress?.let { ProgressLine(it, Modifier.align(Alignment.BottomStart)) }
+            watched(v)?.let { ProgressLine(it, Modifier.align(Alignment.BottomStart)) }
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
@@ -149,7 +162,7 @@ fun CompactVideoCard(v: VideoItem, index: Int? = null, onMore: (() -> Unit)? = n
             if (v.meta.isNotBlank()) Text(v.meta.replace(" views", "").replace(" · ", "   ").let { if (v.views != null) "▷$it" else it },
                 fontSize = 13.sp, color = YT.TextSecondary, maxLines = 1)
         }
-        MoreButton(v, onMore)
+        MoreButton(v, onMore ?: { menu = true })
     }
 }
 
@@ -160,34 +173,20 @@ fun ProgressLine(f: Float, modifier: Modifier = Modifier) {
     }
 }
 
-/** 3-dot menu with Save to Watch later / Share. */
+/** 3-dot button; opens the video menu sheet (or [onMore]). */
 @Composable
 fun MoreButton(v: VideoItem, onMore: (() -> Unit)? = null) {
     var open by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    Box {
-        IconButton(onClick = { onMore?.invoke() ?: run { open = true } }, modifier = Modifier.size(36.dp)) {
-            Icon(Icons.Filled.MoreHoriz, null, tint = YT.Text, modifier = Modifier.size(22.dp))
-        }
-        DropdownMenu(open, { open = false }, containerColor = YT.Surface) {
-            DropdownMenuItem(text = { Text("Save to Watch later") }, onClick = {
-                open = false; scope.launch { Repository.addToWatchLater(v.id) }
-            })
-            DropdownMenuItem(text = { Text("Share") }, onClick = {
-                open = false
-                ctx.startActivity(android.content.Intent.createChooser(
-                    android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, v.url), null))
-            })
-        }
+    if (open) VideoMenuSheet(v) { open = false }
+    IconButton(onClick = { onMore?.invoke() ?: run { open = true } }, modifier = Modifier.size(36.dp)) {
+        Icon(Icons.Filled.MoreHoriz, null, tint = YT.Text, modifier = Modifier.size(22.dp))
     }
 }
-
 /** Vertical 9:16 Shorts card with title overlay (Home shelf / search grid). */
 @Composable
 fun ShortCard(v: VideoItem, modifier: Modifier = Modifier) {
     val nav = LocalNavigator.current
-    Box(modifier.aspectRatio(9f / 16f).clip(RoundedCornerShape(12.dp)).background(YT.Chip).clickable { nav.shorts(v.id) }) {
+    Box(modifier.pressable(0.96f) { nav.shorts(v.id) }.aspectRatio(9f / 16f).clip(RoundedCornerShape(12.dp)).background(YT.Chip)) {
         AsyncImage(v.thumbnail, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         Icon(Icons.Filled.MoreHoriz, null, tint = Color.White, modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(20.dp))
         Box(Modifier.align(Alignment.BottomStart).fillMaxWidth()
@@ -222,7 +221,7 @@ fun ShortsShelfRow(title: String, shorts: List<VideoItem>) {
 @Composable
 fun ChannelRow(c: ChannelItem) {
     val nav = LocalNavigator.current
-    Row(Modifier.fillMaxWidth().clickable { nav.channel(c.id) }.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().pressable(0.98f) { nav.channel(c.id) }.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width(160.dp), contentAlignment = Alignment.Center) { Avatar(c.avatar, 88.dp, c.name) }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -235,7 +234,7 @@ fun ChannelRow(c: ChannelItem) {
 @Composable
 fun PlaylistRow(p: PlaylistItem) {
     val nav = LocalNavigator.current
-    Row(Modifier.fillMaxWidth().clickable { nav.playlist(p.id) }.padding(horizontal = 12.dp, vertical = 6.dp)) {
+    Row(Modifier.fillMaxWidth().pressable(0.98f) { nav.playlist(p.id) }.padding(horizontal = 12.dp, vertical = 6.dp)) {
         Box(Modifier.width(160.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(YT.Chip)) {
             AsyncImage(p.thumbnail, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             p.videoCount?.let { Badge(it, Modifier.align(Alignment.BottomEnd).padding(4.dp)) }
@@ -251,6 +250,7 @@ fun PlaylistRow(p: PlaylistItem) {
 /** Renders any [FeedItem] in a full-width feed. */
 @Composable
 fun FeedItemView(item: FeedItem, compact: Boolean = false) {
+    if (item is FeedItem.Video && item.video.id in HiddenVideos.ids) return
     when (item) {
         is FeedItem.Video -> if (compact) CompactVideoCard(item.video) else VideoCard(item.video)
         is FeedItem.ShortsShelf -> ShortsShelfRow(item.title, item.shorts)
@@ -311,11 +311,24 @@ fun <T> PagedColumn(
     listState: LazyListState = rememberLazyListState(),
     contentPadding: PaddingValues = PaddingValues(0.dp),
     emptyText: String = "Nothing here yet",
+    compactSkeleton: Boolean = false,
     header: LazyListScope.() -> Unit = {},
     itemContent: @Composable (T) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    PullToRefreshBox(isRefreshing = state.refreshing, onRefresh = { scope.launch { state.refresh() } }, modifier = modifier) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    val pull = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
+    PullToRefreshBox(
+        isRefreshing = state.refreshing,
+        onRefresh = { Haptics.tick(view); scope.launch { state.refresh() } },
+        modifier = modifier, state = pull,
+        indicator = {
+            androidx.compose.material3.pulltorefresh.PullToRefreshDefaults.Indicator(
+                state = pull, isRefreshing = state.refreshing, modifier = Modifier.align(Alignment.TopCenter),
+                containerColor = YT.Surface, color = YT.Text,
+            )
+        },
+    ) {
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = contentPadding) {
             header()
             items(state.items.size) { i ->
@@ -324,6 +337,7 @@ fun <T> PagedColumn(
             }
             item {
                 when {
+                    state.loading && state.items.isEmpty() -> SkeletonFeed(compact = compactSkeleton)
                     state.loading -> Loading()
                     state.error != null -> ErrorView(state.error!!, { scope.launch { state.loadMore() } })
                     state.items.isEmpty() && state.ended -> EmptyView(emptyText)

@@ -41,6 +41,7 @@ import com.dew.ytclone.ui.components.Avatar
 import com.dew.ytclone.ui.components.ChipRow
 import com.dew.ytclone.ui.components.FeedItemView
 import com.dew.ytclone.ui.components.PagedColumn
+import com.dew.ytclone.ui.components.pressable
 import com.dew.ytclone.ui.screens.home.HomeChips
 import com.dew.ytclone.ui.screens.home.HomeStore
 import com.dew.ytclone.ui.theme.YT
@@ -65,7 +66,25 @@ fun HomeScreen() {
     // unread notification badge
     UnreadEffect(loggedIn)
 
-    // top bar hide-on-scroll
+    CollapsingTopBar(resetKey = chip, bar = {
+        HomeTopBar(
+            unread = HomeStore.unread, loggedIn = loggedIn,
+            onBell = { nav.notifications() }, onSearch = { nav.search() },
+        )
+    }) {
+        GlowTabs(HomeChips, chip) { HomeStore.chip = it }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            FeedPane(HomeStore.feedKey(tab, chip), isSubs = false)
+        }
+    }
+}
+
+/**
+ * Real-app top bar: slides away while scrolling down, comes back on any scroll up,
+ * and snaps fully open/closed when the fling ends.
+ */
+@Composable
+internal fun CollapsingTopBar(resetKey: Any?, bar: @Composable () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val barMaxPx = with(LocalDensity.current) { TopBarHeight.toPx() }
     var barOffset by remember { mutableFloatStateOf(0f) }
     val connection = remember(barMaxPx) {
@@ -76,9 +95,15 @@ fun HomeScreen() {
                 barOffset = new
                 return Offset(0f, new - old)
             }
+            override suspend fun onPostFling(consumed: androidx.compose.ui.unit.Velocity, available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
+                val target = if (barOffset < -barMaxPx / 2) -barMaxPx else 0f
+                if (barOffset != target) androidx.compose.animation.core.animate(barOffset, target,
+                    animationSpec = androidx.compose.animation.core.tween(180)) { v, _ -> barOffset = v }
+                return androidx.compose.ui.unit.Velocity.Zero
+            }
         }
     }
-    LaunchedEffect(tab, chip) { barOffset = 0f }
+    LaunchedEffect(resetKey) { barOffset = 0f }
 
     Column(Modifier.fillMaxSize().background(YT.Bg).nestedScroll(connection)) {
         Box(
@@ -87,17 +112,8 @@ fun HomeScreen() {
                 val off = barOffset.coerceIn(-p.height.toFloat(), 0f)
                 layout(p.width, (p.height + off).roundToInt().coerceAtLeast(0)) { p.placeRelative(0, off.roundToInt()) }
             }
-        ) {
-            HomeTopBar(
-                unread = HomeStore.unread, loggedIn = loggedIn,
-                onBell = { nav.notifications() }, onSearch = { nav.search() },
-            )
-        }
-        GlowTabs(HomeChips, chip) { HomeStore.chip = it }
-
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            FeedPane(HomeStore.feedKey(tab, chip), isSubs = false)
-        }
+        ) { bar() }
+        content()
     }
 }
 
@@ -177,7 +193,7 @@ internal fun SubsStrip(onAll: () -> Unit = {}) {
 
 @Composable
 private fun SubAvatar(c: ChannelItem, onClick: () -> Unit) {
-    Column(Modifier.width(76.dp).clickable(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.width(76.dp).pressable(0.93f, onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(72.dp)) {
             Avatar(c.avatar, 72.dp, c.name)
             if (c.hasNew) Box(
@@ -209,7 +225,7 @@ internal fun GlowTabs(tabs: List<String>, selected: Int, onSelect: (Int) -> Unit
                             .border(1.dp, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0x99FF4E45), Color(0x33FF4E45))), RoundedCornerShape(50))
                         else Modifier
                     )
-                    .clickable { onSelect(i) }.padding(horizontal = 14.dp),
+                    .then(Modifier.pressable(0.94f) { onSelect(i) }).padding(horizontal = 14.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(tabs[i], color = YT.Text, fontSize = 17.sp, fontWeight = if (sel) FontWeight.Medium else FontWeight.Normal, maxLines = 1)

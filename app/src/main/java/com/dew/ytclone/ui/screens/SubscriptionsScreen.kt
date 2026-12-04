@@ -28,14 +28,15 @@ fun SubscriptionsScreen() {
     var chip by rememberSaveable { mutableIntStateOf(0) }
     UnreadEffect(loggedIn)
 
-    Column(Modifier.fillMaxSize().background(YT.Bg)) {
+    CollapsingTopBar(resetKey = chip, bar = {
         HomeTopBar(
             unread = HomeStore.unread, loggedIn = loggedIn,
             onBell = { nav.notifications() }, onSearch = { nav.search() },
         )
+    }) {
         if (!loggedIn) {
             SignInPrompt("Sign in to see updates from your subscriptions", onSignIn = { nav.login() })
-            return@Column
+            return@CollapsingTopBar
         }
         val state = remember { HomeStore.feed(SUBS_KEY) }
         val listState = remember { HomeStore.list(SUBS_KEY) }

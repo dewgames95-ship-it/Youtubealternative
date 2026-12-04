@@ -19,7 +19,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(0xFF0F0F0F.toInt()),
-            navigationBarStyle = SystemBarStyle.dark(0xFF0F0F0F.toInt()),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         handleIntent(intent)
         welcomeAfterUpdate()

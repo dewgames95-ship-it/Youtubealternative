@@ -13,12 +13,18 @@ object Watch {
     /** videos watched before the current one (for the "previous" button) */
     private val history = ArrayDeque<VideoItem>()
     val hasPrevious = MutableStateFlow(false)
+    /** window bounds of the tapped thumbnail: the player grows out of it (shared-element style) */
+    val origin = MutableStateFlow<androidx.compose.ui.geometry.Rect?>(null)
 
     fun open(v: VideoItem) {
         val cur = _current.value
         if (cur != null && cur.id != v.id) { history.addLast(cur); if (history.size > 50) history.removeFirst() }
         hasPrevious.value = history.isNotEmpty()
         _current.value = v; _expanded.value = true
+    }
+    fun open(v: VideoItem, from: androidx.compose.ui.geometry.Rect?) {
+        origin.value = if (_expanded.value) null else from
+        open(v)
     }
     fun previous() {
         val v = history.removeLastOrNull() ?: return

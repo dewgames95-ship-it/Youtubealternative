@@ -132,7 +132,25 @@ data class StreamDetails(
     val subtitles: List<SubtitleOption> = emptyList(),
     /** chapters: start second -> title */
     val chapters: List<Pair<Int, String>> = emptyList(),
+    /** seekbar preview sprite sheets */
+    val storyboard: Storyboard? = null,
 )
+
+/** YouTube storyboard: sprite sheets of [perX]x[perY] frames, one frame every [msPerFrame]. */
+data class Storyboard(
+    val urls: List<String>, val frameW: Int, val frameH: Int,
+    val perX: Int, val perY: Int, val msPerFrame: Int, val total: Int,
+) {
+    /** sheet url + left/top pixel of the frame shown at [posMs] */
+    fun frameAt(posMs: Long): Triple<String, Int, Int>? {
+        if (urls.isEmpty() || msPerFrame <= 0) return null
+        val i = (posMs / msPerFrame).toInt().coerceIn(0, (total - 1).coerceAtLeast(0))
+        val perPage = perX * perY
+        val page = (i / perPage).coerceAtMost(urls.size - 1)
+        val inPage = i % perPage
+        return Triple(urls[page], (inPage % perX) * frameW, (inPage / perX) * frameH)
+    }
+}
 
 data class ChannelDetails(
     val id: String,

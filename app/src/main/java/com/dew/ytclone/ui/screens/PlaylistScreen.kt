@@ -39,7 +39,12 @@ fun PlaylistScreen(playlistId: String) {
     val nav = LocalNavigator.current
     var meta by remember(playlistId) { mutableStateOf<PlaylistItem?>(null) }
     val state = rememberPaged<FeedItem>(playlistId) { next ->
-        if (playlistId == "HISTORY") Repository.history(next)
+        if (playlistId == "HISTORY") {
+            // YouTube history when signed in, otherwise (or if it fails) videos watched in this app
+            val local = { com.dew.ytclone.data.model.Paged(if (next == null) com.dew.ytclone.player.LocalHistory.all().map { FeedItem.Video(it) } else emptyList<FeedItem>()) }
+            if (!com.dew.ytclone.data.auth.AuthStore.loggedIn.value) local()
+            else runCatching { Repository.history(next) }.getOrNull()?.takeIf { it.items.isNotEmpty() || next != null } ?: local()
+        }
         else {
             val (pi, page) = Repository.playlist(playlistId, next)
             if (next == null || pi.title.isNotEmpty()) meta = pi

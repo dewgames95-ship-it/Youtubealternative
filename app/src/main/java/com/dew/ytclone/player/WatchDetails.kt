@@ -107,6 +107,7 @@ fun ChannelActionsRow(video: VideoItem, d: StreamDetails?, acts: WatchActions, o
     val id = d?.id ?: video.id
     var more by remember { mutableStateOf(false) }
 
+    val hv = androidx.compose.ui.platform.LocalView.current
     fun requireLogin(): Boolean {
         if (loggedIn) return true
         toast(ctx, "Sign in to continue"); Watch.minimize(); nav.login(); return false
@@ -124,7 +125,7 @@ fun ChannelActionsRow(video: VideoItem, d: StreamDetails?, acts: WatchActions, o
                     if (!requireLogin()) return@clickable
                     val cid = channelId ?: return@clickable
                     val target = !acts.subscribed
-                    acts.subscribed = target
+                    acts.subscribed = target; com.dew.ytclone.ui.components.Haptics.confirm(hv)
                     scope.launch {
                         val ok = if (target) Repository.subscribe(cid) else Repository.unsubscribe(cid)
                         if (!ok) { acts.subscribed = !target; toast(ctx, "Something went wrong") }
@@ -148,7 +149,7 @@ fun ChannelActionsRow(video: VideoItem, d: StreamDetails?, acts: WatchActions, o
         ActionIcon(if (acts.liked) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp, "Like", box = 40.dp) {
             if (!requireLogin()) return@ActionIcon
             val target = !acts.liked
-            acts.liked = target; if (target) acts.disliked = false
+            acts.liked = target; if (target) acts.disliked = false; com.dew.ytclone.ui.components.Haptics.confirm(hv)
             scope.launch {
                 val ok = if (target) Repository.like(id) else Repository.removeLike(id)
                 if (!ok) { acts.liked = !target; toast(ctx, "Something went wrong") }
@@ -157,7 +158,7 @@ fun ChannelActionsRow(video: VideoItem, d: StreamDetails?, acts: WatchActions, o
         ActionIcon(if (acts.disliked) Icons.Filled.ThumbDown else Icons.Outlined.ThumbDown, "Dislike", box = 40.dp) {
             if (!requireLogin()) return@ActionIcon
             val target = !acts.disliked
-            acts.disliked = target; if (target) acts.liked = false
+            acts.disliked = target; if (target) acts.liked = false; com.dew.ytclone.ui.components.Haptics.click(hv)
             scope.launch {
                 val ok = if (target) Repository.dislike(id) else Repository.removeLike(id)
                 if (!ok) { acts.disliked = !target; toast(ctx, "Something went wrong") }

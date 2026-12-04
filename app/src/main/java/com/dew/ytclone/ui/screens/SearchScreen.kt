@@ -150,28 +150,38 @@ fun SearchScreen(initialQuery: String?) {
 
         if (editing || submitted == null) {
             // ---- suggestions / history
-            val showRecents = query.isBlank()
-            val list = if (showRecents) recents else suggestions
+            // real app: matching history entries (clock icon) first, then live suggestions
+            val q0 = query.trim()
+            val list: List<Pair<String, Boolean>> = if (q0.isEmpty()) recents.map { it to true } else {
+                val hist = recents.filter { it.startsWith(q0, ignoreCase = true) && !it.equals(q0, true) }.take(3)
+                hist.map { it to true } + suggestions.filter { sug -> hist.none { it.equals(sug, true) } }.map { it to false }
+            }
             LazyColumn(Modifier.fillMaxSize()) {
-                items(list, key = { (if (showRecents) "r:" else "s:") + it }) { s ->
+                items(list, key = { (if (it.second) "r:" else "s:") + it.first }) { (s, isRecent) ->
                     Row(
-                        Modifier.fillMaxWidth().height(48.dp)
+                        Modifier.fillMaxWidth().height(52.dp).animateItem()
                             .combinedClickable(
                                 onClick = { submit(s) },
-                                onLongClick = if (showRecents) ({
+                                onLongClick = if (isRecent) ({
                                     recents = RecentSearches.remove(ctx, s)
                                     Toast.makeText(ctx, "Removed from search history", Toast.LENGTH_SHORT).show()
                                 }) else null,
                             ).padding(start = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(if (showRecents) Icons.Outlined.History else Icons.Outlined.Search, null, tint = YT.Text, modifier = Modifier.size(22.dp))
+                        Icon(if (isRecent) Icons.Outlined.History else Icons.Outlined.Search, null, tint = YT.Text, modifier = Modifier.size(22.dp))
                         Spacer(Modifier.width(24.dp))
                         Text(s, color = YT.Text, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                         IconButton(onClick = { query = s; runCatching { focusRequester.requestFocus() } }) {
                             Icon(Icons.Outlined.NorthWest, "Fill", tint = YT.TextSecondary, modifier = Modifier.size(22.dp))
                         }
                     }
+                }
+                if (q0.isEmpty() && recents.isNotEmpty()) item(key = "clear") {
+                    Text("Clear search history", color = YT.Blue, fontSize = 15.sp,
+                        modifier = Modifier.fillMaxWidth().combinedClickable(onClick = {
+                            recents.forEach { RecentSearches.remove(ctx, it) }; recents = emptyList()
+                        }).padding(horizontal = 16.dp, vertical = 16.dp))
                 }
             }
         } else {

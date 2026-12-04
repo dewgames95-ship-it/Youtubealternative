@@ -188,6 +188,10 @@ object PlayerController {
             runCatching { Repository.stream(video.id) }
                 .onSuccess { d ->
                     _details.value = d
+                    if (!d.isLive) LocalHistory.add(video.copy(
+                        title = d.title.ifBlank { video.title }, channelName = d.channelName.ifBlank { video.channelName },
+                        channelId = d.channelId ?: video.channelId, channelAvatar = d.channelAvatar ?: video.channelAvatar,
+                        duration = video.duration ?: d.durationSec.takeIf { it > 0 }?.let { formatTime(it * 1000) }))
                     _qualities.value = d.videoStreams.map { it.quality }.filter { it > 0 }.distinct().sortedDescending()
                     _audioTracks.value = d.audioStreams.mapNotNull { a ->
                         val id = a.audioTrackId ?: return@mapNotNull null

@@ -49,6 +49,7 @@ import com.dew.ytclone.ui.components.MoreButton
 import com.dew.ytclone.ui.components.ProgressLine
 import com.dew.ytclone.ui.screens.you.PillButton
 import com.dew.ytclone.ui.theme.YT
+import com.dew.ytclone.ui.components.pressable
 import kotlinx.coroutines.launch
 
 private val GradTop = Color(0xFF1B3A1B)
@@ -84,7 +85,8 @@ fun YouScreen() {
         fun first(p: com.dew.ytclone.data.model.Paged<FeedItem>?) =
             p?.items?.filterIsInstance<FeedItem.Video>()?.firstOrNull()?.video
         data = LibraryData(
-            history = hist.getOrNull()?.items?.filterIsInstance<FeedItem.Video>()?.map { it.video }.orEmpty(),
+            history = hist.getOrNull()?.items?.filterIsInstance<FeedItem.Video>()?.map { it.video }
+                ?.takeIf { it.isNotEmpty() } ?: com.dew.ytclone.player.LocalHistory.all(),
             watchLater = first(wl), liked = first(ll),
             playlists = pl?.items?.filterIsInstance<FeedItem.Playlist>()?.map { it.playlist }
                 ?.filter { it.id != "WL" && it.id != "LL" }.orEmpty(),
@@ -149,6 +151,25 @@ fun YouScreen() {
             }
         }
 
+        if (!loggedIn) {
+            val local = com.dew.ytclone.player.LocalHistory.all()
+            if (local.isNotEmpty()) {
+                item {
+                    Row(
+                        Modifier.fillMaxWidth().clickable { nav.playlist("HISTORY") }.padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("History", color = YT.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        Icon(Icons.Filled.ChevronRight, null, tint = YT.Text, modifier = Modifier.size(28.dp))
+                    }
+                }
+                item {
+                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(local.take(20), key = { it.id }) { HistoryCard(it) }
+                    }
+                }
+            }
+        }
         if (loggedIn) {
             val d = data
             // ---- History
@@ -235,11 +256,11 @@ private fun SheetRow(text: String, onClick: () -> Unit) {
 @Composable
 private fun HistoryCard(v: VideoItem) {
     val nav = LocalNavigator.current
-    Column(Modifier.width(170.dp).clickable { nav.video(v) }) {
+    Column(Modifier.width(170.dp).pressable(0.96f) { nav.video(v) }) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(YT.Chip)) {
             AsyncImage(v.thumbnail, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             v.duration?.let { Badge(it, Modifier.align(Alignment.BottomEnd).padding(6.dp)) }
-            v.progress?.let { ProgressLine(it, Modifier.align(Alignment.BottomStart)) }
+            com.dew.ytclone.ui.components.watched(v)?.let { ProgressLine(it, Modifier.align(Alignment.BottomStart)) }
         }
         Row(Modifier.padding(top = 8.dp)) {
             Column(Modifier.weight(1f)) {
