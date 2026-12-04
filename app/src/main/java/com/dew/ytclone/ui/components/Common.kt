@@ -148,14 +148,14 @@ fun VideoCard(v: VideoItem, onMore: (() -> Unit)? = null) {
             }
             watched(v)?.let { ProgressLine(it, Modifier.align(Alignment.BottomStart)) }
         }
-        Text(v.title, fontSize = 17.sp, lineHeight = 22.sp, color = YT.Text, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp))
+        Text(v.title, fontSize = 16.sp, lineHeight = 22.sp, color = YT.Text, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp))
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Avatar(v.channelAvatar, 40.dp, v.channelName,
+            Avatar(v.channelAvatar, 36.dp, v.channelName,
                 Modifier.clip(CircleShape).clickable(enabled = v.channelId != null) { v.channelId?.let { nav.channel(it) } })
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                if (v.channelName.isNotBlank()) Text(v.channelName, fontSize = 13.sp, color = YT.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (v.channelName.isNotBlank()) Text(v.channelName, fontSize = 12.sp, color = YT.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val meta = if (v.isLive) v.views?.replace(" views", " watching") ?: "Live" else v.meta.replace(" views", "").let { if (it.isNotBlank() && it.first().isDigit()) "▷ $it" else it }
                 if (meta.isNotBlank()) Text(meta, fontSize = 12.sp, lineHeight = 16.sp, color = YT.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }

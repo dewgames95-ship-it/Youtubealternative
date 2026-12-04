@@ -137,7 +137,7 @@ fun ChannelActionsRow(video: VideoItem, d: StreamDetails?, acts: WatchActions, o
     }
 
     Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Avatar(d?.channelAvatar ?: video.channelAvatar, 36.dp, name,
+        Avatar(d?.channelAvatar ?: video.channelAvatar, 40.dp, name,
             Modifier.clickable(enabled = channelId != null) { channelId?.let { nav.channel(it) } })
         Spacer(Modifier.width(10.dp))
         val subscribed = acts.subscribed

@@ -386,10 +386,10 @@ private fun ShortPage(video: VideoItem, isCurrent: Boolean, cache: MutableMap<St
             Modifier.align(Alignment.BottomStart).fillMaxWidth(0.80f).padding(start = 12.dp, bottom = 26.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Avatar(avatar, 34.dp, channel, Modifier.clickable(enabled = channelId != null) { channelId?.let { nav.channel(it) } })
+                Avatar(avatar, 32.dp, channel, Modifier.clickable(enabled = channelId != null) { channelId?.let { nav.channel(it) } })
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    if (channel.startsWith("@")) channel else "@" + channel.replace(" ", ""), color = Color.White, fontSize = 16.sp,
+                    if (channel.startsWith("@")) channel else "@" + channel.replace(" ", ""), color = Color.White, fontSize = 14.sp,
                     fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)
                 )
                 Spacer(Modifier.width(10.dp))
@@ -412,7 +412,7 @@ private fun ShortPage(video: VideoItem, isCurrent: Boolean, cache: MutableMap<St
             }
             if (title.isNotBlank()) {
                 Spacer(Modifier.height(10.dp))
-                Text(title, color = Color.White, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 20.sp)
+                Text(title, color = Color.White, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 20.sp)
             }
             val rel = d?.related?.firstNotNullOfOrNull { (it as? FeedItem.Video)?.video?.takeIf { r -> !r.isShort } }
             if (rel != null) {
@@ -432,7 +432,7 @@ private fun ShortPage(video: VideoItem, isCurrent: Boolean, cache: MutableMap<St
         // right action column
         Column(
             Modifier.align(Alignment.BottomEnd).padding(end = 6.dp, bottom = 26.dp),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             ShortAction(
                 if (liked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
@@ -587,8 +587,8 @@ private fun ShortAction(icon: androidx.compose.ui.graphics.vector.ImageVector, l
         },
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Box(Modifier.size(44.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }, contentAlignment = Alignment.Center) {
-            Icon(icon, label, tint = tint, modifier = Modifier.size(30.dp).graphicsLayer { if (flip) scaleX = -1f })
+        Box(Modifier.size(48.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }, contentAlignment = Alignment.Center) {
+            Icon(icon, label, tint = tint, modifier = Modifier.size(32.dp).graphicsLayer { if (flip) scaleX = -1f })
         }
         Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1,
             style = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Color(0x99000000), blurRadius = 6f)))
