@@ -541,11 +541,13 @@ private fun ShortPage(video: VideoItem, isCurrent: Boolean, cache: MutableMap<St
         Text(title, color = YT.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
         Text(listOfNotNull(d?.likes?.takeIf { it >= 0 }?.let { "${Repository.compact(it)} likes" }, d?.views?.takeIf { it >= 0 }?.let { "${Repository.compact(it)} views" }, d?.uploadDate).joinToString("  ·  "),
             color = YT.TextSecondary, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp))
-        Text(d?.description?.ifBlank { null } ?: "No description", color = YT.Text, fontSize = 15.sp, lineHeight = 21.sp,
-            modifier = Modifier.padding(20.dp))
+        androidx.compose.foundation.text.selection.SelectionContainer {
+            Text(d?.description?.ifBlank { null } ?: "No description", color = YT.Text, fontSize = 15.sp, lineHeight = 21.sp,
+                modifier = Modifier.padding(20.dp))
+        }
     }
     if (showAsk) {
-        ModalBottomSheet(onDismissRequest = { showAsk = false }, containerColor = Color(0xFF212121),
+        ModalBottomSheet(onDismissRequest = { showAsk = false }, containerColor = Color(0xFF212121), dragHandle = null,
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             Box(Modifier.fillMaxWidth().fillMaxHeight(0.85f)) { com.dew.ytclone.player.AskPanel(video.id, d) { showAsk = false } }
         }

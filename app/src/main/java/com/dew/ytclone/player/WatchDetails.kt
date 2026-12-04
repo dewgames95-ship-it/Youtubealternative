@@ -87,7 +87,7 @@ private val CardBg = Color(0xFF272727)
 /** Title + "@channel  likes  views  date  more" line (tap = description panel). */
 @Composable
 fun TitleBlock(video: VideoItem, d: StreamDetails?, onMore: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clickable(onClick = onMore).padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp)) {
+    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp)) {
         Text(
             d?.title?.ifBlank { null } ?: video.title,
             fontSize = 20.sp, fontWeight = FontWeight.Bold, color = YT.Text, lineHeight = 26.sp,
@@ -101,13 +101,16 @@ fun TitleBlock(video: VideoItem, d: StreamDetails?, onMore: () -> Unit) {
         LaunchedEffect(video.id) { while (true) { kotlinx.coroutines.delay(if (live == null) 1500 else 30_000); Repository.liveViews(video.id)?.let { live = it } } }
         val views = (live ?: d?.views)?.takeIf { it >= 0 }?.let { "${Repository.compact(it)} views" } ?: video.views
         val date = d?.uploadDate ?: video.published
-        Text(
-            buildAnnotatedString {
-                append(listOfNotNull(channel.takeIf { it.isNotBlank() }?.let { "@" + it.replace(" ", "").lowercase() }, likes, views, date).joinToString("   "))
-                withStyle(SpanStyle(color = YT.Text, fontWeight = FontWeight.Medium)) { append("   more") }
-            },
-            fontSize = 13.sp, color = YT.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                listOfNotNull(channel.takeIf { it.isNotBlank() }?.let { "@" + it.replace(" ", "").lowercase() }, likes, views, date).joinToString("   "),
+                fontSize = 13.sp, color = YT.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+            )
+            Spacer(Modifier.width(6.dp))
+            Box(Modifier.size(28.dp).clip(CircleShape).background(CardBg).clickable(onClick = onMore), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.KeyboardArrowDown, "Description", tint = YT.Text, modifier = Modifier.size(20.dp))
+            }
+        }
     }
 }
 
@@ -360,8 +363,10 @@ fun DescriptionPanel(video: VideoItem, d: StreamDetails?, acts: WatchActions, on
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(14.dp))
                     .background(CardBg).padding(16.dp).animateContentSize()
             ) {
-                Text(linkify(text), fontSize = 15.sp, color = YT.Text, lineHeight = 21.sp,
-                    maxLines = if (expanded) Int.MAX_VALUE else 6, overflow = TextOverflow.Ellipsis)
+                androidx.compose.foundation.text.selection.SelectionContainer {
+                    Text(linkify(text), fontSize = 15.sp, color = YT.Text, lineHeight = 21.sp,
+                        maxLines = if (expanded) Int.MAX_VALUE else 6, overflow = TextOverflow.Ellipsis)
+                }
                 if (text.lines().size > 6 || text.length > 300) {
                     Spacer(Modifier.height(14.dp))
                     Box(

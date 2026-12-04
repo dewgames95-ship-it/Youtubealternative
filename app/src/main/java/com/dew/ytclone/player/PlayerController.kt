@@ -365,7 +365,7 @@ object PlayerController {
             ?: family(ref)
         val fam = all.filter { family(it) == chosen }
         val best = fam.groupBy { it.quality }.mapValues { (_, l) -> l.maxWith(compareBy({ it.fps }, { it.bitrate })) }
-        val picks = best.filterKeys { it >= 720 }.values.sortedBy { it.quality }.ifEmpty { listOf(ref) }
+        val picks = best.filterKeys { it in 720..1080 }.values.sortedBy { it.quality }.ifEmpty { listOf(ref) }
         if (picks.size < 2) return null // nothing to adapt between: use the single-stream path
         val videoReps = picks.mapNotNull { runCatching { parseRep(d, it) }.getOrNull() }
         val audioRep = parseRep(d, audio) ?: return null

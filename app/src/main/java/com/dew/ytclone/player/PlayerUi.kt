@@ -405,14 +405,13 @@ fun PlayerControls(
                         tick++
                     }
                     TopIcon(Icons.Outlined.Settings, "Settings", topIcon, onSettings)
-                    TopIcon(Icons.Rounded.Close, "Minimize", topIcon) { com.dew.ytclone.ui.components.Haptics.click(hapticView); onMinimize() }
+                    TopIcon(Icons.Rounded.Close, "Hide controls", topIcon) { com.dew.ytclone.ui.components.Haptics.click(hapticView); visible = false; tick++ }
                 }
                 // centre row
                 Row(
-                    Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = if (fullscreen) 120.dp else 12.dp),
+                    Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = if (fullscreen) 160.dp else 48.dp),
                     horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
                 ) {
-                    CircleBtn(Icons.Rounded.SkipPrevious, "Previous", side, side * 0.55f, enabled = hasPrev) { Watch.previous() }
                     CircleBtn(Icons.Rounded.Replay10, "Back 10 seconds", side, side * 0.6f) {
                         PlayerController.seekBy(-10_000); com.dew.ytclone.ui.components.Haptics.tick(hapticView)
                         seekTotal = if (seekSide == -1) seekTotal + 10 else 10; seekSide = -1; tick++
@@ -426,7 +425,6 @@ fun PlayerControls(
                         PlayerController.seekBy(10_000); com.dew.ytclone.ui.components.Haptics.tick(hapticView)
                         seekTotal = if (seekSide == 1) seekTotal + 10 else 10; seekSide = 1; tick++
                     }
-                    CircleBtn(Icons.Rounded.SkipNext, "Next", side, side * 0.55f) { Watch.next() }
                 }
                 // bottom row
                 Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(bottom = if (fullscreen) 10.dp else 0.dp)) {
@@ -552,7 +550,7 @@ fun PlayerControls(
 
         // thin progress when controls are hidden
         // (draggable like the real app: slide along it to seek without opening the controls)
-        if ((!visible || fast) && duration > 0 && !live) Scrubber(
+        if ((!visible || fast) && duration > 0 && !live && !fullscreen) Scrubber(
             position, duration, buffered, onScrub = { scrub = it }, chapters = chapters.map { it.first * 1000L },
             storyboard = details?.storyboard, thumb = false,
             onSeek = { PlayerController.seekTo(it) },
