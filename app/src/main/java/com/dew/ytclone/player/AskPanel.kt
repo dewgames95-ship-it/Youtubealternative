@@ -125,9 +125,11 @@ object Gemini {
         withContext(Dispatchers.IO) {
             // transcript (cheap) when captions exist, else let Gemini watch the YouTube video itself
             val tr = runCatching {
-                val all = Captions.tracks(videoId).ifEmpty { d?.subtitles.orEmpty() }
-                val c = all.firstOrNull { it.languageTag.startsWith("en") } ?: all.firstOrNull()
-                c?.let { Captions.transcript(Captions.load(it)) }
+                kotlinx.coroutines.withTimeoutOrNull(12_000) {
+                    val all = Captions.tracks(videoId).ifEmpty { d?.subtitles.orEmpty() }
+                    val c = all.firstOrNull { it.languageTag.startsWith("en") } ?: all.firstOrNull()
+                    c?.let { Captions.transcript(Captions.load(it)) }
+                }
             }.getOrNull()?.take(120_000)
             val context = buildString {
                 append("You answer questions about a YouTube video. Be concise and use the user's language.\n")
@@ -146,7 +148,7 @@ object Gemini {
             }
             contents.put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", question))))
             val body = JSONObject().put("contents", contents).toString()
-            val client = Http.client.newBuilder().readTimeout(120, java.util.concurrent.TimeUnit.SECONDS).build()
+            val client = Http.client.newBuilder().readTimeout(50, java.util.concurrent.TimeUnit.SECONDS).callTimeout(60, java.util.concurrent.TimeUnit.SECONDS).build()
 
             val all = models(key)
             // usable models first; if everything is marked, still try them (marks can be stale)
@@ -226,8 +228,8 @@ fun AskPanel(videoId: String, d: StreamDetails?, onClose: () -> Unit) {
         chat.add(Triple(q, null, null))
         val idx = chat.lastIndex
         scope.launch {
-            val r = runCatching { Gemini.ask(key, videoId, d, history, q) }
-            if (idx < chat.size) chat[idx] = r.fold({ Triple(q, it.text, it.model) }, { Triple(q, "⚠️ " + (it.message ?: "Error"), null) })
+            val r = runCatching { kotlinx.coroutines.withTimeout(110_000) { Gemini.ask(key, videoId, d, history, q) } }
+            if (idx < chat.size) chat[idx] = r.fold({ Triple(q, it.text, it.model) }, { Triple(q, "⚠️ " + (if (it is kotlinx.coroutines.TimeoutCancellationException) "Took too long. Check internet and try again." else it.message ?: "Error"), null) })
             list.animateScrollToItem(chat.size + 1)
         }
     }

@@ -164,7 +164,12 @@ fun VideoCard(v: VideoItem, onMore: (() -> Unit)? = null) {
                 val t = !liked; liked = t; Haptics.confirm(view)
                 scope.launch { if (!(if (t) Repository.like(v.id) else Repository.removeLike(v.id))) liked = !t }
             }
-            CardAction(Icons.AutoMirrored.Outlined.Chat, "Comments") { nav.video(v, thumb[0]) }
+            var showComments by remember(v.id) { mutableStateOf(false) }
+            CardAction(Icons.AutoMirrored.Outlined.Chat, "Comments") { showComments = true }
+            if (showComments) {
+                val cs = remember(v.id) { PagedState<com.dew.ytclone.data.model.CommentItem> { n -> Repository.comments(v.id, n) } }
+                com.dew.ytclone.player.CommentsSheet(v.id, cs) { showComments = false }
+            }
             var saved by remember(v.id) { mutableStateOf(false) }
             CardAction(if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder, "Save") {
                 if (!com.dew.ytclone.data.auth.AuthStore.loggedIn.value) { toast("Sign in to save videos"); return@CardAction }

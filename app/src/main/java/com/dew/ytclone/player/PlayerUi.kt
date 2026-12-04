@@ -377,7 +377,7 @@ fun PlayerControls(
         // creator's end screen + info cards
         VideoExtrasOverlay(details?.id, position, visible)
 
-        AnimatedVisibility(visible && !fast, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
+        AnimatedVisibility(visible && !fast, enter = androidx.compose.animation.EnterTransition.None, exit = androidx.compose.animation.ExitTransition.None, modifier = Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().background(Color(0x80000000))) {
                 // top bar
                 Row(
@@ -409,8 +409,8 @@ fun PlayerControls(
                 }
                 // centre row
                 Row(
-                    Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = if (fullscreen) 160.dp else 48.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
+                    Modifier.align(Alignment.Center).fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(if (fullscreen) 56.dp else 34.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically
                 ) {
                     CircleBtn(Icons.Rounded.Replay10, "Back 10 seconds", side, side * 0.6f) {
                         PlayerController.seekBy(-10_000); com.dew.ytclone.ui.components.Haptics.tick(hapticView)

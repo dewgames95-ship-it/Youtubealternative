@@ -504,17 +504,9 @@ fun CommentsPanel(videoId: String, state: PagedState<CommentItem>, onClose: () -
                     else toast(ctx, "Couldn't post comment")
                 }
             }
-            if (text.isEmpty()) Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                listOf("❤️", "🙌", "🔥", "👏", "😢", "😍", "😮", "😂").forEach { e ->
-                    Text(e, fontSize = 24.sp, modifier = Modifier.clip(CircleShape).clickable { text += e }.padding(6.dp))
-                }
-            }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                val acc by com.dew.ytclone.ui.Session.account.collectAsState()
-                Avatar(acc?.avatar, 32.dp, acc?.name ?: "Y")
-                Spacer(Modifier.width(10.dp))
                 TextField(
-                    text, { text = it }, placeholder = { Text(if (loggedIn) "Add a comment…" else "Sign in to comment", fontSize = 15.sp) },
+                    text, { text = it }, placeholder = { Text(if (loggedIn) "Comment…" else "Sign in to comment", fontSize = 15.sp) },
                     maxLines = 4, shape = RoundedCornerShape(22.dp), modifier = Modifier.weight(1f).heightIn(min = 44.dp),
                     enabled = loggedIn,
                     colors = TextFieldDefaults.colors(focusedContainerColor = CardBg, unfocusedContainerColor = CardBg, disabledContainerColor = CardBg,
@@ -564,7 +556,7 @@ fun CommentsSheet(videoId: String, state: PagedState<CommentItem>, onDismiss: ()
         onDismissRequest = onDismiss, sheetState = sheet, containerColor = YT.Bg, dragHandle = null,
         shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
     ) {
-        Box(Modifier.fillMaxWidth().fillMaxHeight(0.72f)) {
+        Box(Modifier.fillMaxWidth().fillMaxHeight(0.9f)) {
             CommentsPanel(videoId, state) { scope.launch { sheet.hide(); onDismiss() } }
         }
     }
@@ -658,11 +650,11 @@ private fun CommentRow(videoId: String, c: CommentItem, small: Boolean = false) 
                 Box(Modifier.size(36.dp).clip(CircleShape).pressable(0.8f) { toggle(true) }, contentAlignment = Alignment.Center) {
                     Icon(if (liked) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp, "Like", tint = YT.Text, modifier = Modifier.size(19.dp))
                 }
-                Text(likeText, fontSize = 13.sp, color = YT.TextSecondary, modifier = Modifier.widthIn(min = 28.dp))
+                Text(likeText, fontSize = 13.sp, color = YT.TextSecondary, modifier = Modifier.widthIn(min = 40.dp))
                 Box(Modifier.size(36.dp).clip(CircleShape).pressable(0.8f) { toggle(false) }, contentAlignment = Alignment.Center) {
                     Icon(if (disliked) Icons.Filled.ThumbDown else Icons.Outlined.ThumbDown, "Dislike", tint = YT.Text, modifier = Modifier.size(19.dp))
                 }
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(24.dp))
                 Box(Modifier.size(36.dp).clip(CircleShape).pressable(0.8f) {
                     if (!loggedIn) { toast(ctx, "Sign in to reply"); return@pressable }
                     replying = !replying
