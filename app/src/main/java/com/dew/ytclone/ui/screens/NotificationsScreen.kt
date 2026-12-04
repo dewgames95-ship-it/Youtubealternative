@@ -54,6 +54,7 @@ private class NotifLoader(private val mentionsOnly: Boolean) {
     suspend fun load(next: Any?): Paged<NotifRow> {
         if (next == null) { important = 0; last = null }
         val p = Repository.notifications(next)
+        com.dew.ytclone.ui.screens.home.HomeStore.markSeen(p.items.map { it.id })
         val rows = ArrayList<NotifRow>()
         for (n in p.items) {
             if (mentionsOnly && !n.text.contains("mention", ignoreCase = true)) continue

@@ -126,9 +126,10 @@ private fun BottomBar(navigator: Navigator) {
 
     fun go(r: String) {
         Watch.minimize()
+        if (r == Routes.HOME) { if (!navigator.nav.popBackStack(Routes.HOME, false)) navigator.nav.navigate(Routes.HOME); return }
         navigator.nav.navigate(r) {
-            popUpTo(Routes.HOME) { saveState = true }
-            launchSingleTop = true; restoreState = true
+            popUpTo(Routes.HOME) { saveState = false }
+            launchSingleTop = true
         }
     }
 

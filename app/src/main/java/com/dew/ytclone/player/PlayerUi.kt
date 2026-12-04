@@ -98,7 +98,7 @@ fun Scrubber(
     val frac = drag ?: if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
     val bufFrac = if (duration > 0) (buffered.toFloat() / duration).coerceIn(0f, 1f) else 0f
     BoxWithConstraints(
-        modifier.height(24.dp)
+        modifier.height(32.dp)
             .pointerInput(duration) {
                 detectTapGestures { o ->
                     if (duration > 0) onSeek((o.x / size.width).coerceIn(0f, 1f).times(duration).toLong())

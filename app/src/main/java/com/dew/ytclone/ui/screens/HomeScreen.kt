@@ -123,8 +123,11 @@ internal fun CollapsingTopBar(resetKey: Any?, bar: @Composable () -> Unit, conte
 @Composable
 internal fun UnreadEffect(loggedIn: Boolean) {
     LaunchedEffect(loggedIn) {
-        HomeStore.unread = if (!loggedIn) 0 else
-            runCatching { Repository.notifications(null).items.count { it.unread } }.getOrDefault(HomeStore.unread)
+        while (true) {
+            HomeStore.unread = if (!loggedIn) 0 else
+                runCatching { Repository.notifications(null).items.count { it.unread && it.id !in HomeStore.seenNotifs() } }.getOrDefault(HomeStore.unread)
+            kotlinx.coroutines.delay(120_000)
+        }
     }
 }
 

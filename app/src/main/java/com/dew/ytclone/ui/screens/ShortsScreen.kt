@@ -483,13 +483,8 @@ private fun ShortPage(video: VideoItem, isCurrent: Boolean, cache: MutableMap<St
 
         // seek bar: drag to scrub, time shown while dragging / paused
         if (isCurrent && durMs > 0) Column(Modifier.align(Alignment.BottomStart).fillMaxWidth()) {
-            if (seeking || paused) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
-                Text(fmt((progress * durMs).toLong()), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                Spacer(Modifier.weight(1f))
-                Text(fmt(durMs), color = Color(0xCCFFFFFF), fontSize = 12.sp)
-            }
             Box(
-                Modifier.fillMaxWidth().height(22.dp)
+                Modifier.fillMaxWidth().height(30.dp)
                     .pointerInput(durMs) {
                         detectTapGestures { o -> exo?.seekTo(((o.x / size.width).coerceIn(0f, 1f) * durMs).toLong()) }
                     }
@@ -507,6 +502,11 @@ private fun ShortPage(video: VideoItem, isCurrent: Boolean, cache: MutableMap<St
                 if (seeking || paused) BoxWithConstraints(Modifier.fillMaxWidth()) {
                     Box(Modifier.offset(x = maxWidth * progress - 6.dp, y = 4.dp).size(12.dp).clip(CircleShape).background(YT.Red))
                 }
+            }
+            if (seeking || paused) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+                Text(fmt((progress * durMs).toLong()), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.weight(1f))
+                Text(fmt(durMs), color = Color(0xCCFFFFFF), fontSize = 12.sp)
             }
         }
 

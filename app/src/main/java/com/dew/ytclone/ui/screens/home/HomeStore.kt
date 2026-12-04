@@ -22,6 +22,10 @@ object HomeStore {
     var tab by mutableIntStateOf(0)
     var chip by mutableIntStateOf(0)
     var unread by mutableIntStateOf(0)
+    private val np get() = com.dew.ytclone.App.instance.getSharedPreferences("notif", android.content.Context.MODE_PRIVATE)
+    fun seenNotifs(): Set<String> = np.getStringSet("seen", emptySet()) ?: emptySet()
+    /** Bell opened: everything currently listed counts as seen, badge clears. */
+    fun markSeen(ids: List<String>) { np.edit().putStringSet("seen", (seenNotifs() + ids).toList().takeLast(300).toSet()).apply(); unread = 0 }
     var subs by mutableStateOf<List<ChannelItem>>(emptyList())
     var loggedInSeen: Boolean? = null
 
