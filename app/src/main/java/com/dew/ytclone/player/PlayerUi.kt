@@ -405,7 +405,7 @@ fun PlayerControls(
                         tick++
                     }
                     TopIcon(Icons.Outlined.Settings, "Settings", topIcon, onSettings)
-                    TopIcon(Icons.Rounded.Close, "Hide controls", topIcon) { visible = false }
+                    TopIcon(Icons.Rounded.Close, "Minimize", topIcon) { com.dew.ytclone.ui.components.Haptics.click(hapticView); onMinimize() }
                 }
                 // centre row
                 Row(
@@ -413,13 +413,19 @@ fun PlayerControls(
                     horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
                 ) {
                     CircleBtn(Icons.Rounded.SkipPrevious, "Previous", side, side * 0.55f, enabled = hasPrev) { Watch.previous() }
-                    CircleBtn(Icons.Rounded.Replay10, "Back 10 seconds", side, side * 0.6f) { PlayerController.seekBy(-10_000); tick++ }
+                    CircleBtn(Icons.Rounded.Replay10, "Back 10 seconds", side, side * 0.6f) {
+                        PlayerController.seekBy(-10_000); com.dew.ytclone.ui.components.Haptics.tick(hapticView)
+                        seekTotal = if (seekSide == -1) seekTotal + 10 else 10; seekSide = -1; tick++
+                    }
                     if (loading || buffering) Box(Modifier.size(main), contentAlignment = Alignment.Center) { Loading(Modifier.size(main * 0.7f)) }
                     else CircleBtn(
                         when { ended -> Icons.Rounded.Replay; isPlaying -> Icons.Rounded.Pause; else -> Icons.Rounded.PlayArrow },
                         "Play/Pause", main, main * 0.68f
                     ) { PlayerController.togglePlay(); tick++ }
-                    CircleBtn(Icons.Rounded.Forward10, "Forward 10 seconds", side, side * 0.6f) { PlayerController.seekBy(10_000); tick++ }
+                    CircleBtn(Icons.Rounded.Forward10, "Forward 10 seconds", side, side * 0.6f) {
+                        PlayerController.seekBy(10_000); com.dew.ytclone.ui.components.Haptics.tick(hapticView)
+                        seekTotal = if (seekSide == 1) seekTotal + 10 else 10; seekSide = 1; tick++
+                    }
                     CircleBtn(Icons.Rounded.SkipNext, "Next", side, side * 0.55f) { Watch.next() }
                 }
                 // bottom row
@@ -443,7 +449,7 @@ fun PlayerControls(
                         if (ch != null && !live) {
                             Spacer(Modifier.width(8.dp))
                             Row(
-                                Modifier.weight(1f, fill = false).clip(RoundedCornerShape(50)).background(Color(0x66000000))
+                                Modifier.weight(1f, fill = false).widthIn(max = 150.dp).clip(RoundedCornerShape(50)).background(Color(0x66000000))
                                     .clickable {
                                         // jump to the next chapter
                                         chapters.firstOrNull { it.first * 1000L > position + 1000 }?.let { PlayerController.seekTo(it.first * 1000L) }
@@ -545,11 +551,13 @@ fun PlayerControls(
         if (!visible && (loading || buffering)) Box(Modifier.align(Alignment.Center)) { Loading(Modifier.size(48.dp)) }
 
         // thin progress when controls are hidden
-        if ((!visible || fast) && duration > 0 && !live) {
-            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(2.dp).background(Color(0x55FFFFFF))) {
-                Box(Modifier.fillMaxWidth((position.toFloat() / duration).coerceIn(0f, 1f)).fillMaxHeight().background(YT.Red))
-            }
-        }
+        // (draggable like the real app: slide along it to seek without opening the controls)
+        if ((!visible || fast) && duration > 0 && !live) Scrubber(
+            position, duration, buffered, onScrub = { scrub = it }, chapters = chapters.map { it.first * 1000L },
+            storyboard = details?.storyboard, thumb = false,
+            onSeek = { PlayerController.seekTo(it) },
+            modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().offset(y = if (fullscreen) 0.dp else 12.dp)
+        )
     }
 }
 

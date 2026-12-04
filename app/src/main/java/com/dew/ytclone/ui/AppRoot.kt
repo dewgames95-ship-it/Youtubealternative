@@ -112,6 +112,7 @@ fun AppRoot() {
                 }
             }
             WatchPanel(bottomBarHeight = BottomBarHeight)
+            com.dew.ytclone.ui.components.GlobalVideoSheets()
             UpdateDialog()
         }
     }

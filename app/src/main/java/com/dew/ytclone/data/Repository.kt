@@ -126,6 +126,37 @@ object Repository {
     suspend fun subscribe(channelId: String) = runCatching { InnerTube.subscribe(channelId) }.isSuccess
     suspend fun unsubscribe(channelId: String) = runCatching { InnerTube.unsubscribe(channelId) }.isSuccess
     suspend fun addToWatchLater(id: String) = runCatching { InnerTube.addToWatchLater(id) }.isSuccess
+    /** User playlists for "Save to playlist": id, title, already contains the video. */
+    suspend fun playlistsFor(videoId: String): List<Triple<String, String, Boolean>> = runCatching {
+        val j = InnerTube.post("playlist/get_add_to_playlist", JSONObject().put("videoIds", org.json.JSONArray().put(videoId)))
+        val out = mutableListOf<Triple<String, String, Boolean>>()
+        fun w(n: Any?) {
+            when (n) {
+                is org.json.JSONArray -> for (i in 0 until n.length()) w(n.opt(i))
+                is JSONObject -> {
+                    n.optJSONObject("playlistAddToOptionRenderer")?.let { r ->
+                        out += Triple(r.optString("playlistId"), Parser.text(r.opt("title")), r.optString("containsSelectedVideos") == "ALL")
+                    }
+                    // newer layout
+                    n.optJSONObject("listItemViewModel")?.let { r ->
+                        val pid = Parser.findObject(r, "addToPlaylistServiceEndpoint")?.optString("playlistId")
+                            ?: Regex("\"playlistId\":\"([^\"]+)\"").find(r.toString())?.groupValues?.get(1)
+                        val t = r.optJSONObject("title")?.optString("content").orEmpty()
+                        if (pid != null && t.isNotBlank()) out += Triple(pid, t, r.toString().contains("CHECK_BOX_FILLED") || r.toString().contains("\"isSelected\":true"))
+                    }
+                    if (!n.has("playlistAddToOptionRenderer")) for (k in n.keys()) w(n.opt(k))
+                }
+            }
+        }
+        w(j); out.distinctBy { it.first }
+    }.getOrDefault(emptyList())
+
+    suspend fun editPlaylist(playlistId: String, videoId: String, add: Boolean) = runCatching {
+        InnerTube.post("browse/edit_playlist", JSONObject().put("playlistId", playlistId).put("actions", org.json.JSONArray().put(
+            if (add) JSONObject().put("addedVideoId", videoId).put("action", "ACTION_ADD_VIDEO")
+            else JSONObject().put("removedVideoId", videoId).put("action", "ACTION_REMOVE_VIDEO_BY_VIDEO_ID"))))
+    }.isSuccess
+
     suspend fun removeFromWatchLater(id: String) = runCatching { InnerTube.removeFromWatchLater(id) }.isSuccess
 
     /** Bell options (All / Personalized / None) per video's channel: label, params, selected. */

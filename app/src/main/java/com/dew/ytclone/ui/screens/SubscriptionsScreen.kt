@@ -5,6 +5,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.dew.ytclone.data.model.FeedItem
 import com.dew.ytclone.data.Repository
 import com.dew.ytclone.data.auth.AuthStore
@@ -26,6 +29,7 @@ fun SubscriptionsScreen() {
     val nav = LocalNavigator.current
     val loggedIn by AuthStore.loggedIn.collectAsState()
     var chip by rememberSaveable { mutableIntStateOf(0) }
+    var sel by remember { mutableStateOf<com.dew.ytclone.data.model.ChannelItem?>(null) }
     UnreadEffect(loggedIn)
 
     CollapsingTopBar(resetKey = chip, bar = {
@@ -46,7 +50,18 @@ fun SubscriptionsScreen() {
             state, Modifier.fillMaxSize(), listState = listState,
             emptyText = "No new videos from your subscriptions",
             header = {
-                item(key = "subs-strip") { SubsStrip(onAll = { nav.nav.navigate("channels") }) }
+                item(key = "subs-strip") { SubsStrip(onAll = { nav.nav.navigate("channels") }, selected = sel?.id, onSelect = { sel = it }) }
+                sel?.let { c ->
+                    item(key = "visit") {
+                        androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            androidx.compose.material3.Text(c.name, color = YT.Text, fontSize = 18.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                modifier = Modifier.weight(1f), maxLines = 1)
+                            androidx.compose.material3.Text("Visit channel", color = YT.Blue, fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                                modifier = Modifier.clickable { nav.channel(c.id) }.padding(8.dp))
+                        }
+                    }
+                }
                 item(key = "subs-chips") { ChipRow(SubsChips, chip, { chip = it }) }
             },
         ) { item ->
@@ -56,7 +71,9 @@ fun SubscriptionsScreen() {
                 4 -> item is FeedItem.Video && item.video.isLive
                 else -> true
             }
-            if (show) FeedItemView(item)
+            val c = sel
+            val mine = c == null || (item is FeedItem.Video && (item.video.channelId == c.id || item.video.channelName == c.name))
+            if (show && mine) FeedItemView(item)
         }
     }
 }

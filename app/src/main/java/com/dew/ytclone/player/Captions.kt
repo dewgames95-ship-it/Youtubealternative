@@ -34,7 +34,12 @@ object Captions {
             val name = t.optJSONObject("name")?.let { n -> n.optString("simpleText").ifBlank { n.optJSONArray("runs")?.optJSONObject(0)?.optString("text").orEmpty() } }.orEmpty()
             val asr = t.optString("kind") == "asr"
             SubtitleOption(t.optString("baseUrl"), t.optString("languageCode"), name.ifBlank { t.optString("languageCode") } + if (asr && !name.contains("auto", true)) " (auto-generated)" else "", asr, "text/xml")
-        }.filter { it.url.isNotBlank() }
+        }.filter { it.url.isNotBlank() }.let { l ->
+            // no English track: add an auto-translated English one first
+            if (l.isNotEmpty() && l.none { it.languageTag.startsWith("en") })
+                listOf(SubtitleOption(l.first().url + "&tlang=en", "en", "English (auto-translated)", true, "text/xml")) + l
+            else l
+        }
         if (out.isNotEmpty()) synchronized(trackCache) { trackCache[videoId] = out }
         out
     }

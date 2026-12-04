@@ -134,6 +134,11 @@ private fun ChannelBody(d: ChannelDetails, requested: String, listState: android
     var sortIdx by remember(d) { mutableIntStateOf(0) }
     var sortSheet by remember { mutableStateOf(false) }
     var expanded by remember(d) { mutableStateOf(false) }
+    var aboutOpen by remember { mutableStateOf(false) }
+    if (aboutOpen) ChannelAboutSheet(d.id, d.name, d.description) { aboutOpen = false }
+    val posts = remember(d) { mutableStateListOf<ChannelExtras.Post>() }
+    var postsNext by remember(d) { mutableStateOf<String?>(null) }
+    var postsState by remember(d) { mutableIntStateOf(0) } // 0 idle,1 loading,2 done
     var subscribed by remember(d) { mutableStateOf(false) }
     var busy by remember(d) { mutableStateOf(false) }
     val key = tabs[tabIdx.coerceIn(tabs.indices)].first
@@ -193,11 +198,11 @@ private fun ChannelBody(d: ChannelDetails, requested: String, listState: android
                             } else append(desc)
                         },
                         color = YT.TextSecondary, fontSize = 14.sp, lineHeight = 19.sp,
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).clickable { expanded = !expanded },
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).clickable { aboutOpen = true },
                     )
                 }
                 if (links.isNotEmpty()) Row(
-                    Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp).clickable { openUrl(ctx, links.first()) },
+                    Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp).clickable { aboutOpen = true },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(Icons.Outlined.Link, null, tint = YT.Text, modifier = Modifier.size(16.dp))
@@ -271,11 +276,21 @@ private fun ChannelBody(d: ChannelDetails, requested: String, listState: android
                     items(vids.drop(5).take(10), key = { "m" + it.id }) { v -> CompactVideoCard(v) }
                 }
             }
-            "posts" -> item {
-                Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Posts open on YouTube", color = YT.Text, fontSize = 17.sp, fontWeight = FontWeight.Medium)
-                    Spacer(Modifier.height(12.dp))
-                    OutlinePill("View posts") { openUrl(ctx, "https://www.youtube.com/channel/${d.id}/posts") }
+            "posts" -> {
+                item {
+                    LaunchedEffect(d.id) {
+                        if (postsState == 0) { postsState = 1; val (l, n) = ChannelExtras.posts(d.id, null); posts += l; postsNext = n; postsState = 2 }
+                    }
+                }
+                items(posts.size) { i ->
+                    PostCard(posts[i]) { nav.video(VideoItem(id = it, title = "")) }
+                    if (i == posts.size - 1 && postsNext != null && postsState == 2) LaunchedEffect(i) {
+                        postsState = 1; val (l, n) = ChannelExtras.posts(d.id, postsNext); posts += l; postsNext = n; postsState = 2
+                    }
+                }
+                if (postsState == 1) item { Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) { CircularProgressIndicator(Modifier.size(28.dp), color = YT.Text) } }
+                if (postsState == 2 && posts.isEmpty()) item {
+                    Text("No posts", color = YT.TextSecondary, modifier = Modifier.fillMaxWidth().padding(32.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 }
             }
             "shorts" -> {

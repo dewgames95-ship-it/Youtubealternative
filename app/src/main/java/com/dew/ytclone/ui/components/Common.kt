@@ -155,9 +155,9 @@ fun VideoCard(v: VideoItem, onMore: (() -> Unit)? = null) {
                 Modifier.clip(CircleShape).clickable(enabled = v.channelId != null) { v.channelId?.let { nav.channel(it) } })
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                if (v.channelName.isNotBlank()) Text(v.channelName, fontSize = 14.sp, color = YT.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val meta = if (v.isLive) v.views?.replace(" views", " watching") ?: "Live" else v.meta.replace(" · ", "  ·  ")
-                if (meta.isNotBlank()) Text(meta, fontSize = 14.sp, lineHeight = 18.sp, color = YT.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (v.channelName.isNotBlank()) Text(v.channelName, fontSize = 13.sp, color = YT.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val meta = if (v.isLive) v.views?.replace(" views", " watching") ?: "Live" else v.meta.replace(" views", "").let { if (it.isNotBlank() && it.first().isDigit()) "▷ $it" else it }
+                if (meta.isNotBlank()) Text(meta, fontSize = 12.sp, lineHeight = 16.sp, color = YT.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             CardAction(if (liked) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp, "Like") {
                 if (!com.dew.ytclone.data.auth.AuthStore.loggedIn.value) { toast("Sign in to like videos"); return@CardAction }
@@ -325,7 +325,7 @@ fun PlaylistRow(p: PlaylistItem) {
 /** Renders any [FeedItem] in a full-width feed. */
 @Composable
 fun FeedItemView(item: FeedItem, compact: Boolean = false) {
-    if (item is FeedItem.Video && item.video.id in HiddenVideos.ids) return
+    if (item is FeedItem.Video && (item.video.id in HiddenVideos.ids || item.video.channelId in HiddenVideos.channels)) return
     when (item) {
         is FeedItem.Video -> if (compact) CompactVideoCard(item.video) else VideoCard(item.video)
         is FeedItem.ShortsShelf -> ShortsShelfRow(item.title, item.shorts)
@@ -437,6 +437,34 @@ fun Modifier.warmOnTouch(id: String): Modifier = this.pointerInput(id) {
             val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
             if ((ch.position - down.position).getDistance() > slop) break
             if (!ch.pressed || System.currentTimeMillis() - t0 > 90) { Repository.warm(id); break }
+        }
+    }
+}
+
+/** Classic full-width card (watch page "up next" list): edge-to-edge thumbnail, avatar, title, channel · views · date, ⋯. */
+@Composable
+fun FlatVideoCard(v: VideoItem) {
+    val nav = LocalNavigator.current
+    var menu by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().warmOnTouch(v.id).pressable(0.99f, onLongClick = { menu = true }) { nav.video(v) }.padding(bottom = 18.dp)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color(0xFF1A1A1A))) {
+            AsyncImage(v.thumbnail, v.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            when {
+                v.isLive -> LiveBadge(Modifier.align(Alignment.BottomEnd).padding(8.dp))
+                v.duration != null -> Badge(v.duration, Modifier.align(Alignment.BottomEnd).padding(8.dp))
+            }
+            watched(v)?.let { ProgressLine(it, Modifier.align(Alignment.BottomStart)) }
+        }
+        Row(Modifier.padding(start = 12.dp, top = 10.dp)) {
+            Avatar(v.channelAvatar, 36.dp, v.channelName, Modifier.clickable(enabled = v.channelId != null) { v.channelId?.let { nav.channel(it) } })
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(v.title, color = YT.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 20.sp)
+                Text(listOfNotNull(v.channelName.ifBlank { null }, v.views?.let { "▷ " + it.removeSuffix(" views") }, v.published).joinToString("  "),
+                    color = YT.TextSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
+            }
+            Box { IconButton({ menu = true }) { Icon(androidx.compose.material.icons.Icons.Filled.MoreHoriz, "More", tint = YT.Text, modifier = Modifier.size(20.dp)) }
+                if (menu) VideoMenuSheet(v) { menu = false } }
         }
     }
 }

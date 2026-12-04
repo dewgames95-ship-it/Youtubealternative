@@ -16,7 +16,7 @@ object Prefs {
     /** Gemini API key for "Ask about this video" (stored only on this phone). */
     var geminiKey: String
         // own key if saved, else the default key built into the app (CI secret)
-        get() = sp.getString("gemini_key", "")?.ifBlank { null } ?: com.dew.ytclone.BuildConfig.GEMINI_KEY
+        get() = sp.getString("gemini_key", "")?.ifBlank { null } ?: com.dew.ytclone.BuildConfig.GEMINI_KEY.ifBlank { K.gemini }
         set(v) { sp.edit().putString("gemini_key", v.trim()).apply() }
 
     /** Captions stay off until the user turns them on; then English is picked automatically. */

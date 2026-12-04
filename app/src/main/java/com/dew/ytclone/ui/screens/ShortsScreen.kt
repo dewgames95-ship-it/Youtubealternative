@@ -14,6 +14,14 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.withTimeoutOrNull
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.material.icons.outlined.RemoveCircleOutline
+import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.ClosedCaption
+import androidx.compose.material.icons.automirrored.outlined.Notes
+import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.animation.core.LinearEasing
@@ -157,7 +165,8 @@ fun ShortsScreen(startId: String?) {
                     if (n.id !in detailsCache) runCatching { Repository.stream(n.id) }.onSuccess { detailsCache[n.id] = it }
                 }
             }
-            VerticalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
+            VerticalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1,
+                flingBehavior = androidx.compose.foundation.pager.PagerDefaults.flingBehavior(pager, snapPositionalThreshold = 0.35f)) { page ->
                 ShortPage(items[page], page == pager.currentPage, detailsCache)
             }
             if (loading) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp)) {
@@ -168,10 +177,6 @@ fun ShortsScreen(startId: String?) {
         val nav = LocalNavigator.current
         if (startId != null) IconButton(onClick = { nav.back() }, modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = 4.dp)) {
             Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back", tint = Color.White)
-        }
-        Row(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = 4.dp)) {
-            IconButton(onClick = { nav.search() }) { Icon(Icons.Outlined.Search, "Search", tint = Color.White) }
-            IconButton(onClick = { }) { Icon(Icons.Outlined.MoreVert, "More", tint = Color.White) }
         }
     }
 }
@@ -201,6 +206,12 @@ private fun ShortPage(video: VideoItem, isCurrent: Boolean, cache: MutableMap<St
     val view = androidx.compose.ui.platform.LocalView.current
     LaunchedEffect(isCurrent, video.id) { if (isCurrent && dislikes == null) dislikes = com.dew.ytclone.player.Dislikes.count(video.id) }
     var progress by remember(video.id) { mutableFloatStateOf(0f) }
+    var posMs by remember(video.id) { mutableLongStateOf(0L) }
+    var durMs by remember(video.id) { mutableLongStateOf(0L) }
+    var seeking by remember(video.id) { mutableStateOf(false) }
+    var clear by remember(video.id) { mutableStateOf(false) }      // "Clear screen"
+    var menu by remember { mutableStateOf(false) }
+    var showDesc by remember { mutableStateOf(false) }
     var resize by remember(video.id) { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_ZOOM) }
 
     LaunchedEffect(isCurrent, video.id, retry) {
@@ -256,6 +267,8 @@ private fun ShortPage(video: VideoItem, isCurrent: Boolean, cache: MutableMap<St
                 val b = runCatching { PlayerController.buildSource(d, 720, 0, dash = true, adaptive = false) }.getOrNull()
                 if (b != null) {
                     p.setMediaSource(b.source)
+                    // never restart from 0 if the page is rebuilt
+                    lastPos[video.id]?.takeIf { it > 0 }?.let { p.seekTo(it) }
                     p.prepare()
                     p.playWhenReady = true
                 } else error = "No playable stream found"
@@ -276,7 +289,10 @@ private fun ShortPage(video: VideoItem, isCurrent: Boolean, cache: MutableMap<St
             LaunchedEffect(p) {
                 while (p != null) {
                     val dur = p.duration
-                    if (dur != C.TIME_UNSET && dur > 0) progress = (p.currentPosition.toFloat() / dur).coerceIn(0f, 1f)
+                    if (dur != C.TIME_UNSET && dur > 0) {
+                        if (!seeking) progress = (p.currentPosition.toFloat() / dur).coerceIn(0f, 1f)
+                        durMs = dur; posMs = p.currentPosition; lastPos[video.id] = p.currentPosition
+                    }
                     delay(100)
                 }
             }
@@ -299,28 +315,28 @@ private fun ShortPage(video: VideoItem, isCurrent: Boolean, cache: MutableMap<St
             }
         }
 
-        // tap to pause / resume (native playback only)
-        // tap = pause/resume, hold = 2x (one haptic), hold + pull down = lock 2x
+        // tap = pause/resume; hold on the left/right edge = 2x (one haptic), + pull down = lock 2x
         if (error == null) Box(
             Modifier.fillMaxSize().pointerInput(video.id) {
                 val pull = 70.dp.toPx()
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    val up = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) { waitForUpOrCancellation() }
-                    if (up != null) {
-                        if (lock2x) lock2x = false else paused = !paused
-                        return@awaitEachGesture
+                    // true = finger lifted (tap), false = moved / taken by the pager (swipe), null = still held
+                    val res = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                        val up = waitForUpOrCancellation()
+                        up != null
                     }
-                    if (lock2x) return@awaitEachGesture
+                    if (res == true) { if (lock2x) lock2x = false else paused = !paused; return@awaitEachGesture }
+                    if (res == false || lock2x) return@awaitEachGesture
+                    val edge = down.position.x < size.width * 0.28f || down.position.x > size.width * 0.72f
+                    if (!edge) return@awaitEachGesture
                     hold2x = true
                     com.dew.ytclone.ui.components.Haptics.long(view)
                     while (true) {
                         val ev = awaitPointerEvent()
                         val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
                         ch.consume()
-                        if (!lock2x && ch.position.y - down.position.y > pull) {
-                            lock2x = true; com.dew.ytclone.ui.components.Haptics.confirm(view)
-                        }
+                        if (!lock2x && ch.position.y - down.position.y > pull) { lock2x = true; com.dew.ytclone.ui.components.Haptics.confirm(view) }
                         if (!ch.pressed) break
                     }
                     hold2x = false
@@ -358,6 +374,7 @@ private fun ShortPage(video: VideoItem, isCurrent: Boolean, cache: MutableMap<St
             Text("Pull down to lock 2x speed", color = Color.White, fontSize = 14.sp)
         }
 
+        if (!clear) {
         // bottom scrim
         Box(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(220.dp)
@@ -366,7 +383,7 @@ private fun ShortPage(video: VideoItem, isCurrent: Boolean, cache: MutableMap<St
 
         // bottom-left info
         Column(
-            Modifier.align(Alignment.BottomStart).fillMaxWidth(0.80f).padding(start = 12.dp, bottom = 78.dp)
+            Modifier.align(Alignment.BottomStart).fillMaxWidth(0.80f).padding(start = 12.dp, bottom = 26.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Avatar(avatar, 34.dp, channel, Modifier.clickable(enabled = channelId != null) { channelId?.let { nav.channel(it) } })
@@ -414,7 +431,7 @@ private fun ShortPage(video: VideoItem, isCurrent: Boolean, cache: MutableMap<St
 
         // right action column
         Column(
-            Modifier.align(Alignment.BottomEnd).padding(end = 6.dp, bottom = 78.dp),
+            Modifier.align(Alignment.BottomEnd).padding(end = 6.dp, bottom = 26.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             ShortAction(
@@ -442,27 +459,91 @@ private fun ShortPage(video: VideoItem, isCurrent: Boolean, cache: MutableMap<St
                 }
             }
             ShortAction(Icons.AutoMirrored.Outlined.Reply, "Share", flip = true) { shareUrl(ctx, "https://www.youtube.com/shorts/${video.id}") }
-            ShortAction(Icons.Outlined.AutoAwesome, "Ask") { showAsk = true }
-            ShortAction(Icons.Outlined.Autorenew, "Remix") { toast(ctx, "Coming soon") }
-            SpinningAvatar(avatar, channel, spinning = isCurrent && !paused)
+            Box(Modifier.padding(top = 6.dp).clickable(enabled = channelId != null) { channelId?.let { nav.channel(it) } }) {
+                SpinningAvatar(avatar, channel, spinning = isCurrent && !paused)
+            }
         }
 
-        // thin progress bar above the comment bar
-        if (isCurrent) Box(Modifier.align(Alignment.BottomStart).padding(bottom = 66.dp).fillMaxWidth().height(2.dp).background(Color(0x44FFFFFF))) {
-            Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(Color.White))
         }
-        // "Comment…" bar with quick reactions (opens comments)
-        Row(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black).padding(horizontal = 12.dp, vertical = 8.dp)
-                .height(50.dp).clip(RoundedCornerShape(50)).background(Color(0xFF1F1F1F))
-                .clickable { showComments = true }.padding(start = 18.dp, end = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("Comment…", color = Color(0xFFAAAAAA), fontSize = 16.sp, modifier = Modifier.weight(1f))
-            listOf("❤️", "😂", "😢").forEach { e -> Text(e, fontSize = 24.sp, modifier = Modifier.padding(horizontal = 6.dp)) }
+        // English captions (when turned on)
+        var capOn by remember { mutableStateOf(com.dew.ytclone.data.Prefs.captionsOn) }
+        LaunchedEffect(menu) { capOn = com.dew.ytclone.data.Prefs.captionsOn }
+        var cues by remember(video.id) { mutableStateOf<List<com.dew.ytclone.player.Captions.Cue>>(emptyList()) }
+        LaunchedEffect(isCurrent, capOn) {
+            if (isCurrent && capOn && cues.isEmpty()) runCatching {
+                val t = com.dew.ytclone.player.Captions.tracks(video.id)
+                t.firstOrNull { it.languageTag.startsWith("en") }?.let { cues = com.dew.ytclone.player.Captions.load(it) }
+            }
+        }
+        if (capOn) com.dew.ytclone.player.Captions.at(cues, posMs)?.let { c ->
+            Text(c, color = Color.White, fontSize = 15.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.align(Alignment.Center).padding(top = 260.dp, start = 40.dp, end = 70.dp)
+                    .background(Color(0xBF080808)).padding(horizontal = 6.dp, vertical = 2.dp))
+        }
+
+        // seek bar: drag to scrub, time shown while dragging / paused
+        if (isCurrent && durMs > 0) Column(Modifier.align(Alignment.BottomStart).fillMaxWidth()) {
+            if (seeking || paused) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+                Text(fmt((progress * durMs).toLong()), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.weight(1f))
+                Text(fmt(durMs), color = Color(0xCCFFFFFF), fontSize = 12.sp)
+            }
+            Box(
+                Modifier.fillMaxWidth().height(22.dp)
+                    .pointerInput(durMs) {
+                        detectTapGestures { o -> exo?.seekTo(((o.x / size.width).coerceIn(0f, 1f) * durMs).toLong()) }
+                    }
+                    .pointerInput(durMs) {
+                        detectHorizontalDragGestures(
+                            onDragStart = { o -> seeking = true; progress = (o.x / size.width).coerceIn(0f, 1f) },
+                            onDragEnd = { exo?.seekTo((progress * durMs).toLong()); seeking = false },
+                            onDragCancel = { seeking = false },
+                        ) { ch, _ -> ch.consume(); progress = (ch.position.x / size.width).coerceIn(0f, 1f) }
+                    },
+                contentAlignment = Alignment.BottomStart
+            ) {
+                Box(Modifier.fillMaxWidth().height(if (seeking) 4.dp else 2.dp).background(Color(0x55FFFFFF)))
+                Box(Modifier.fillMaxWidth(progress).height(if (seeking) 4.dp else 2.dp).background(if (seeking) YT.Red else Color.White))
+                if (seeking || paused) BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    Box(Modifier.offset(x = maxWidth * progress - 6.dp, y = 4.dp).size(12.dp).clip(CircleShape).background(YT.Red))
+                }
+            }
+        }
+
+        // top bar: back, Ask, search, ⋯
+        if (!clear) Row(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = 4.dp)) {
+            IconButton(onClick = { showAsk = true }) { Icon(Icons.Outlined.AutoAwesome, "Ask", tint = Color.White) }
+            IconButton(onClick = { nav.search() }) { Icon(Icons.Outlined.Search, "Search", tint = Color.White) }
+            IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More", tint = Color.White) }
+        }
+        if (clear) Box(Modifier.align(Alignment.BottomEnd).padding(16.dp).size(44.dp).clip(CircleShape).background(Color(0x66000000))
+            .clickable { clear = false }, contentAlignment = Alignment.Center) {
+            Icon(Icons.Filled.OpenInFull, "Show buttons", tint = Color.White, modifier = Modifier.size(20.dp))
         }
     }
 
+    if (menu) com.dew.ytclone.player.FloatingSheet({ menu = false }) {
+        ShortMenuRow(Icons.AutoMirrored.Outlined.Notes, "Description") { menu = false; showDesc = true }
+        ShortMenuRow(Icons.Filled.OpenInFull, "Clear screen") { menu = false; clear = true }
+        ShortMenuRow(Icons.Outlined.ClosedCaption, "Captions", if (com.dew.ytclone.data.Prefs.captionsOn) "English" else "Off") {
+            menu = false; com.dew.ytclone.data.Prefs.captionsOn = !com.dew.ytclone.data.Prefs.captionsOn
+            toast(ctx, if (com.dew.ytclone.data.Prefs.captionsOn) "Captions on (English)" else "Captions off")
+        }
+        ShortMenuRow(Icons.Outlined.Tune, "Quality", "Auto (recommended)") { menu = false; toast(ctx, "Shorts use Auto quality") }
+        ShortMenuRow(Icons.Outlined.Block, "Not interested") {
+            menu = false; com.dew.ytclone.ui.components.HiddenVideos.hide(video.id); toast(ctx, "We'll show fewer like this")
+        }
+        ShortMenuRow(Icons.Outlined.RemoveCircleOutline, "Don't recommend this channel") {
+            menu = false; channelId?.let { com.dew.ytclone.ui.components.HiddenVideos.hideChannel(it) }; toast(ctx, "Channel won't be recommended")
+        }
+    }
+    if (showDesc) com.dew.ytclone.player.FloatingSheet({ showDesc = false }) {
+        Text(title, color = YT.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+        Text(listOfNotNull(d?.likes?.takeIf { it >= 0 }?.let { "${Repository.compact(it)} likes" }, d?.views?.takeIf { it >= 0 }?.let { "${Repository.compact(it)} views" }, d?.uploadDate).joinToString("  ·  "),
+            color = YT.TextSecondary, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp))
+        Text(d?.description?.ifBlank { null } ?: "No description", color = YT.Text, fontSize = 15.sp, lineHeight = 21.sp,
+            modifier = Modifier.padding(20.dp))
+    }
     if (showAsk) {
         ModalBottomSheet(onDismissRequest = { showAsk = false }, containerColor = Color(0xFF212121),
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -474,6 +555,21 @@ private fun ShortPage(video: VideoItem, isCurrent: Boolean, cache: MutableMap<St
         CommentsSheet(video.id, state) { showComments = false }
     }
 }
+
+@Composable
+private fun ShortMenuRow(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, value: String? = null, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = YT.Text, modifier = Modifier.size(24.dp))
+        Spacer(Modifier.width(18.dp))
+        Text(text, color = YT.Text, fontSize = 16.sp, modifier = Modifier.weight(1f))
+        if (value != null) Text(value, color = YT.TextSecondary, fontSize = 13.sp)
+    }
+}
+
+private fun fmt(ms: Long): String { val t = ms / 1000; return "%d:%02d".format(t / 60, t % 60) }
+
+/** Last position per Short, so a rebuilt page continues instead of restarting. */
+private val lastPos = HashMap<String, Long>()
 
 @Composable
 private fun ShortAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, flip: Boolean = false, tint: Color = Color.White, onClick: () -> Unit) {

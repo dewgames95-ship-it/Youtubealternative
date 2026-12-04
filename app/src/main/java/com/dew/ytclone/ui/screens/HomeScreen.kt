@@ -1,5 +1,7 @@
 package com.dew.ytclone.ui.screens
 
+import androidx.compose.ui.graphics.graphicsLayer
+
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -178,7 +180,7 @@ internal val PremiumFont = androidx.compose.ui.text.font.FontFamily(androidx.com
 
 /** Horizontal strip of subscribed channels on top of the Subs feed. */
 @Composable
-internal fun SubsStrip(onAll: () -> Unit = {}) {
+internal fun SubsStrip(onAll: () -> Unit = {}, selected: String? = null, onSelect: ((ChannelItem?) -> Unit)? = null) {
     val nav = LocalNavigator.current
     val loggedIn by AuthStore.loggedIn.collectAsState()
     LaunchedEffect(loggedIn) {
@@ -191,7 +193,11 @@ internal fun SubsStrip(onAll: () -> Unit = {}) {
         contentPadding = PaddingValues(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        items(subs, key = { it.id }) { c -> SubAvatar(c) { nav.channel(c.id) } }
+        items(subs, key = { it.id }) { c ->
+            Box(Modifier.graphicsLayer { alpha = if (selected == null || selected == c.id) 1f else 0.4f }) {
+                SubAvatar(c) { if (onSelect != null) onSelect(if (selected == c.id) null else c) else nav.channel(c.id) }
+            }
+        }
         item(key = "all") {
             Box(Modifier.height(72.dp).clickable(onClick = onAll).padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
                 Text("All", color = YT.Blue, fontSize = 16.sp, fontWeight = FontWeight.Medium)

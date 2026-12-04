@@ -19,6 +19,11 @@ import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.PersonRemove
@@ -116,6 +121,7 @@ fun ChannelActionsRow(video: VideoItem, d: StreamDetails?, acts: WatchActions, o
     val id = d?.id ?: video.id
     var more by remember { mutableStateOf(false) }
     var bellSheet by remember { mutableStateOf(false) }
+    var download by remember { mutableStateOf(false) }
     var bell by remember(id) { mutableStateOf(Repository.notifOptions[id]?.firstOrNull { it.third }?.first ?: "Personalized") }
     LaunchedEffect(id, acts.loaded) { Repository.notifOptions[id]?.firstOrNull { it.third }?.let { bell = it.first } }
 
@@ -181,17 +187,9 @@ fun ChannelActionsRow(video: VideoItem, d: StreamDetails?, acts: WatchActions, o
                 if (!ok) { acts.disliked = !target; toast(ctx, "Something went wrong") }
             }
         }
-        ActionIcon(Icons.Outlined.AutoAwesome, "Ask", box = 44.dp, under = "Ask", onClick = onAsk)
-        ActionIcon(if (acts.saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder, "Save to Watch later", box = 44.dp, under = if (acts.saved) "Saved" else "Save") {
-            if (!requireLogin()) return@ActionIcon
-            val t = !acts.saved; acts.saved = t; com.dew.ytclone.ui.components.Haptics.confirm(hv)
-            scope.launch {
-                val ok = if (t) Repository.addToWatchLater(id) else Repository.removeFromWatchLater(id)
-                if (!ok) acts.saved = !t
-                toast(ctx, if (!ok) "Couldn't update" else if (t) "Saved to Watch later" else "Removed from Watch later")
-            }
-        }
-        ActionIcon(Icons.Rounded.MoreHoriz, "More", box = 44.dp, under = "More") { more = true }
+        ActionIcon(ShareIcon, "Share", box = 44.dp) { shareUrl(ctx, "https://www.youtube.com/watch?v=$id") }
+        ActionIcon(Icons.Outlined.AutoAwesome, "Ask", box = 44.dp, onClick = onAsk)
+        ActionIcon(Icons.Rounded.MoreHoriz, "More", box = 44.dp) { more = true }
         }
     }
 
@@ -220,14 +218,19 @@ fun ChannelActionsRow(video: VideoItem, d: StreamDetails?, acts: WatchActions, o
     }
 
     if (more) FloatingSheet({ more = false }) {
-        SheetItem(Icons.AutoMirrored.Outlined.PlaylistAdd, "Save to Watch later") {
+        SheetItem(if (acts.saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder, if (acts.saved) "Saved" else "Save") {
             more = false
             if (!requireLogin()) return@SheetItem
-            scope.launch { toast(ctx, if (Repository.addToWatchLater(id)) "Saved to Watch later" else "Couldn't save") }
+            val t = !acts.saved; acts.saved = t
+            scope.launch {
+                val ok = if (t) Repository.addToWatchLater(id) else Repository.removeFromWatchLater(id)
+                if (!ok) acts.saved = !t
+                toast(ctx, if (!ok) "Couldn't update" else if (t) "Saved to Watch later" else "Removed from Watch later")
+            }
         }
-        SheetItem(Icons.Outlined.AutoAwesome, "Ask about this video") { more = false; onAsk() }
-        SheetItem(ShareIcon, "Share") { more = false; shareUrl(ctx, "https://www.youtube.com/watch?v=$id") }
+        SheetItem(Icons.Outlined.Download, "Download") { more = false; download = true }
     }
+    if (download) DownloadSheet(d) { download = false }
 }
 
 private fun bellIcon(label: String): ImageVector = when {
@@ -248,7 +251,7 @@ internal fun ActionIcon(icon: ImageVector, desc: String, label: String? = null, 
             horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(icon, desc, tint = YT.Text, modifier = Modifier.size(23.dp).then(if (mirror) Modifier.graphicsMirror() else Modifier))
             Spacer(Modifier.height(2.dp))
-            Text(under, color = YT.Text, fontSize = 11.sp, maxLines = 1)
+            Text(under, color = YT.Text, fontSize = 10.sp, maxLines = 1)
         }
         return
     }
@@ -300,7 +303,13 @@ fun CommentsCard(d: StreamDetails?, comments: PagedState<CommentItem>, onClick: 
             }
             comments.loading -> Text("Loading comments…", fontSize = 14.sp, color = YT.TextSecondary)
             comments.error != null -> Text("Comments are turned off or unavailable", fontSize = 14.sp, color = YT.TextSecondary)
-            else -> Text("No comments yet", fontSize = 14.sp, color = YT.TextSecondary)
+            else -> Row(verticalAlignment = Alignment.CenterVertically) {
+                val acc by com.dew.ytclone.ui.Session.account.collectAsState()
+                Avatar(acc?.avatar, 26.dp, acc?.name ?: "Y")
+                Spacer(Modifier.width(10.dp))
+                Text("Comment…", fontSize = 14.sp, color = YT.TextSecondary, modifier = Modifier.weight(1f).clip(RoundedCornerShape(50))
+                    .background(Color(0xFF3A3A3A)).padding(horizontal = 14.dp, vertical = 8.dp))
+            }
         }
     }
 }
@@ -595,7 +604,22 @@ private fun CommentRow(videoId: String, c: CommentItem, small: Boolean = false) 
         }
     }
 
-    Row(Modifier.fillMaxWidth().padding(start = if (small) 0.dp else 14.dp, end = 4.dp, top = 12.dp, bottom = 4.dp)) {
+    val threaded = !small && c.replyCount > 0 && c.repliesPage != null
+    Row(Modifier.fillMaxWidth().padding(start = if (small) 0.dp else 14.dp, end = 4.dp, top = 12.dp, bottom = 4.dp)
+        .drawBehind {
+            // thread line from the avatar down to the replies (like the app)
+            if (threaded) {
+                val x = 16.dp.toPx(); val top = 40.dp.toPx(); val bottom = size.height - 18.dp.toPx()
+                if (bottom > top) {
+                    val path = androidx.compose.ui.graphics.Path().apply {
+                        moveTo(x, top); lineTo(x, bottom - 10.dp.toPx())
+                        quadraticTo(x, bottom, x + 10.dp.toPx(), bottom)
+                        lineTo(x + 26.dp.toPx(), bottom)
+                    }
+                    drawPath(path, Color(0xFF4A4A4A), style = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx()))
+                }
+            }
+        }) {
         Avatar(c.authorAvatar, if (small) 24.dp else 32.dp, c.author)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -653,14 +677,17 @@ private fun CommentRow(videoId: String, c: CommentItem, small: Boolean = false) 
                 }
             }
             if (c.replyCount > 0 && c.repliesPage != null && !small) {
-                Text(
-                    if (showReplies) "Hide replies" else "${c.replyCount} ${if (c.replyCount == 1) "reply" else "replies"}",
-                    fontSize = 14.sp, fontWeight = FontWeight.Medium, color = YT.Blue,
-                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable {
+                Row(
+                    Modifier.clip(RoundedCornerShape(50)).clickable {
                         showReplies = !showReplies
                         if (showReplies && !started) loadReplies()
-                    }.padding(vertical = 6.dp)
-                )
+                    }.padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    replies.firstOrNull()?.let { Avatar(it.authorAvatar, 22.dp, it.author); Text(" • ", color = YT.TextSecondary, fontSize = 14.sp) }
+                    Text("${c.replyCount} ${if (c.replyCount == 1) "reply" else "replies"}", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = YT.Text)
+                    Icon(if (showReplies) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown, null, tint = YT.Text, modifier = Modifier.size(20.dp))
+                }
                 if (showReplies) {
                     replies.forEach { CommentRow(videoId, it, small = true) }
                     if (repliesLoading) Loading(Modifier.fillMaxWidth().padding(12.dp))
@@ -684,6 +711,8 @@ fun FullscreenActionBar(d: StreamDetails?, acts: WatchActions, onPanel: (String)
     val loggedIn by AuthStore.loggedIn.collectAsState()
     val id = d?.id ?: return
     val dislikes by PlayerController.dislikes.collectAsState()
+    var moreVideos by remember { mutableStateOf(false) }
+    if (moreVideos) MoreVideosPopup(d) { moreVideos = false }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Row(
             Modifier.clip(RoundedCornerShape(50)).background(Color(0x59000000)).padding(horizontal = 8.dp),
@@ -713,7 +742,7 @@ fun FullscreenActionBar(d: StreamDetails?, acts: WatchActions, onPanel: (String)
         Spacer(Modifier.weight(1f))
         val next = d.related.firstNotNullOfOrNull { (it as? com.dew.ytclone.data.model.FeedItem.Video)?.video?.takeIf { v -> !v.isShort } }
         if (next != null) Row(
-            Modifier.clip(RoundedCornerShape(50)).background(Color(0x59000000)).clickable { Watch.open(next) }
+            Modifier.clip(RoundedCornerShape(50)).background(Color(0x59000000)).clickable { moreVideos = true }
                 .padding(start = 18.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -721,6 +750,45 @@ fun FullscreenActionBar(d: StreamDetails?, acts: WatchActions, onPanel: (String)
             Spacer(Modifier.width(12.dp))
             coil3.compose.AsyncImage(next.thumbnail, null, Modifier.size(width = 72.dp, height = 42.dp).clip(RoundedCornerShape(10.dp)),
                 contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+        }
+    }
+}
+
+
+/** Fullscreen "More videos" strip (video keeps playing behind it). */
+@Composable
+private fun MoreVideosPopup(d: StreamDetails, onClose: () -> Unit) {
+    var filter by remember { mutableIntStateOf(0) }
+    val vids = d.related.mapNotNull { (it as? com.dew.ytclone.data.model.FeedItem.Video)?.video?.takeIf { v -> !v.isShort } }
+        .filter { filter == 0 || com.dew.ytclone.ui.components.watched(it) != null }
+    androidx.compose.ui.window.Popup(alignment = Alignment.BottomCenter, onDismissRequest = onClose,
+        properties = androidx.compose.ui.window.PopupProperties(focusable = true)) {
+        Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0x99000000), Color(0xEE000000)))).padding(vertical = 10.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("More videos", color = Color.White, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                IconButton(onClose) { Icon(Icons.Rounded.Close, "Close", tint = Color.White) }
+            }
+            com.dew.ytclone.ui.components.ChipRow(listOf("All", "Watched"), filter, { filter = it }, Modifier.padding(horizontal = 8.dp))
+            androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(vids.size) { i ->
+                    val v = vids[i]
+                    Column(Modifier.width(300.dp).clickable { onClose(); Watch.open(v) }) {
+                        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(Color(0xFF222222))) {
+                            coil3.compose.AsyncImage(v.thumbnail, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                            v.duration?.let { du -> Text(du, color = Color.White, fontSize = 12.sp, modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp)
+                                .clip(RoundedCornerShape(4.dp)).background(Color(0xCC000000)).padding(horizontal = 4.dp, vertical = 1.dp)) }
+                        }
+                        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.Top) {
+                            Avatar(v.channelAvatar, 28.dp, v.channelName)
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(v.title, color = Color.White, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 18.sp)
+                                Text(listOfNotNull(v.channelName, v.views, v.published).joinToString(" · "), color = Color(0xCCFFFFFF), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

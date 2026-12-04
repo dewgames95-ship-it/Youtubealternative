@@ -136,23 +136,6 @@ fun BoxScope.VideoExtrasOverlay(videoId: String?, position: Long, controlsVisibl
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
         }
     }
-    // end screen
-    BoxWithConstraints(Modifier.matchParentSize()) {
-        e.end.filter { position in it.startMs until it.endMs }.forEach { it ->
-            val w = maxWidth * it.width
-            Box(
-                Modifier.offset(maxWidth * it.left, maxHeight * it.top).width(w).aspectRatio(it.ratio.coerceIn(0.5f, 3f))
-                    .clip(if (it.kind == "CHANNEL") CircleShape else RoundedCornerShape(6.dp))
-                    .border(1.dp, Color(0x66FFFFFF), if (it.kind == "CHANNEL") CircleShape else RoundedCornerShape(6.dp))
-                    .background(Color(0xFF202020)).clickable { open(it.kind, it.target) }
-            ) {
-                AsyncImage(it.image, it.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                if (it.kind != "CHANNEL" && it.title.isNotBlank()) Text(it.title, color = Color.White, fontSize = 10.sp, maxLines = 2,
-                    overflow = TextOverflow.Ellipsis, lineHeight = 12.sp,
-                    modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color(0xAA000000)).padding(4.dp))
-            }
-        }
-    }
     // info cards: teaser for a few seconds, then the (i) icon while controls are shown
     val active = e.cards.lastOrNull { position >= it.startMs }
     var open by remember(videoId) { mutableStateOf<VideoExtras.Card?>(null) }

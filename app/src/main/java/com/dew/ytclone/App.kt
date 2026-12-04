@@ -19,6 +19,7 @@ class App : Application(), SingletonImageLoader.Factory {
         instance = this
         AuthStore.init(this)
         NewPipe.init(NewPipeDownloader, Localization("en", "IN"), ContentCountry("IN"))
+        runCatching { com.dew.ytclone.data.UploadsJob.schedule(this) }
     }
 
     override fun newImageLoader(context: PlatformContext) = ImageLoader.Builder(context)

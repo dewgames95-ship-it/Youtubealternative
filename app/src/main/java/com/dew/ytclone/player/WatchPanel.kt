@@ -239,13 +239,22 @@ private fun ExpandedPage(video: VideoItem, expanded: Boolean, fromThumb: Boolean
                     }
                 }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
+                    var relFilter by remember(video.id) { mutableIntStateOf(0) }
                     LazyColumn(Modifier.fillMaxSize(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
                         item { TitleBlock(video, d) { panel = "desc" } }
                         item { ChannelActionsRow(video, d, acts) { panel = "ask" } }
                         item { CommentsCard(d, comments) { panel = "comments" } }
                         item { Spacer(Modifier.height(12.dp)) }
                         when {
-                            d != null -> items(d.related.size) { FeedItemView(d.related[it]) }
+                            d != null -> {
+                                item { com.dew.ytclone.ui.components.ChipRow(listOf("All", "Watched"), relFilter, { relFilter = it }) }
+                                val rel = d.related.filter { relFilter == 0 || ((it as? com.dew.ytclone.data.model.FeedItem.Video)?.video?.let { v -> com.dew.ytclone.ui.components.watched(v) } != null) }
+                                items(rel.size) { i ->
+                                    val fi = rel[i]
+                                    val v = (fi as? com.dew.ytclone.data.model.FeedItem.Video)?.video
+                                    if (v != null && !v.isShort) com.dew.ytclone.ui.components.FlatVideoCard(v) else FeedItemView(fi)
+                                }
+                            }
                             error != null && !loading -> item { ErrorView(error ?: "", { PlayerController.retry() }) }
                             else -> item { com.dew.ytclone.ui.components.SkeletonFeed(3) }
                         }

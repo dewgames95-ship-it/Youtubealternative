@@ -43,7 +43,7 @@ object PlayerController {
             // assume a good connection at start so Auto begins at ~1080p, then adapts to the measured speed
             .setBandwidthMeter(
                 androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(App.instance)
-                    .setInitialBitrateEstimate(8_000_000L).build()
+                    .setInitialBitrateEstimate(3_000_000L).build()
             )
             // start fast (1s buffered) but keep a big buffer ahead so the video doesn't stop
             .setLoadControl(
@@ -244,7 +244,7 @@ object PlayerController {
     }
 
     /** Stream URLs are bound to the InnerTube client that produced them; use that client's User-Agent (as NewPipe does). */
-    private fun uaFor(url: String): String = runCatching {
+    fun uaFor(url: String): String = runCatching {
         if (org.schabi.newpipe.extractor.services.youtube.YoutubeParsingHelper.isVisionOsStreamingUrl(url))
             org.schabi.newpipe.extractor.services.youtube.YoutubeParsingHelper.getVisionOsUserAgent(
                 org.schabi.newpipe.extractor.localization.Localization("en", "IN"))

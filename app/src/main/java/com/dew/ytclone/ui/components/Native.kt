@@ -16,6 +16,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.outlined.RemoveCircleOutline
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.ui.unit.sp
 import androidx.compose.material3.ripple
@@ -138,6 +142,11 @@ object HiddenVideos {
         private set
     fun hide(id: String) { ids = ids + id; sp.edit().putStringSet("ids", ids.toList().takeLast(500).toSet()).apply() }
     fun undo(id: String) { ids = ids - id; sp.edit().putStringSet("ids", ids).apply() }
+
+    /** "Don't recommend channel" */
+    var channels by mutableStateOf(runCatching { sp.getStringSet("channels", emptySet())!!.toSet() }.getOrDefault(emptySet()))
+        private set
+    fun hideChannel(id: String) { channels = channels + id; sp.edit().putStringSet("channels", channels).apply() }
 }
 
 // ---------------------------------------------------------------- video menu (3-dot / long press)
@@ -156,18 +165,29 @@ fun VideoMenuSheet(v: VideoItem, onDismiss: () -> Unit) {
         offset = androidx.compose.ui.unit.DpOffset((-8).dp, 0.dp),
         modifier = Modifier.widthIn(min = 260.dp),
     ) {
-        MenuItem(Icons.Outlined.BookmarkBorder, "Save to Watch later") {
+        MenuItem(Icons.Outlined.Schedule, "Save to Watch Later") {
             onDismiss()
             if (!loggedIn) { toast("Sign in to save videos"); return@MenuItem }
             scope.launch { toast(if (Repository.addToWatchLater(v.id)) "Saved to Watch later" else "Couldn't save") }
         }
-        MenuItem(Icons.Outlined.Block, "Not interested") { onDismiss(); HiddenVideos.hide(v.id); toast("Video removed") }
+        MenuItem(Icons.Outlined.BookmarkBorder, "Save to playlist") {
+            if (!loggedIn) { onDismiss(); toast("Sign in to save videos"); return@MenuItem }
+            PlaylistPicker.open(v.id)
+            onDismiss()
+        }
+        MenuItem(Icons.Outlined.Download, "Download") {
+            onDismiss()
+            scope.launch { runCatching { Repository.stream(v.id) }.onSuccess { PlaylistPicker.download.value = it }.onFailure { toast("Couldn't load video") } }
+        }
         MenuItem(Icons.Outlined.Share, "Share") {
             onDismiss()
             ctx.startActivity(android.content.Intent.createChooser(
                 android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, v.url), null))
         }
-        if (v.channelId != null) MenuItem(Icons.Outlined.AccountCircle, "Go to channel") { onDismiss(); nav.channel(v.channelId) }
+        MenuItem(Icons.Outlined.Block, "Not interested") { onDismiss(); HiddenVideos.hide(v.id); toast("Video removed") }
+        if (v.channelId != null) MenuItem(Icons.Outlined.RemoveCircleOutline, "Don't recommend channel") {
+            onDismiss(); HiddenVideos.hideChannel(v.channelId); toast("We won't recommend this channel")
+        }
     }
 }
 
@@ -180,4 +200,47 @@ private fun MenuItem(icon: androidx.compose.ui.graphics.vector.ImageVector, text
         contentPadding = PaddingValues(start = 20.dp, end = 28.dp),
         modifier = Modifier.height(60.dp),
     )
+}
+
+/** App-wide "Save to playlist" and "Download" sheets (opened from any video menu). */
+object PlaylistPicker {
+    val videoId = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    val download = kotlinx.coroutines.flow.MutableStateFlow<com.dew.ytclone.data.model.StreamDetails?>(null)
+    fun open(id: String) { videoId.value = id }
+}
+
+@Composable
+fun GlobalVideoSheets() {
+    val id by PlaylistPicker.videoId.collectAsState()
+    val dl by PlaylistPicker.download.collectAsState()
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    dl?.let { com.dew.ytclone.player.DownloadSheet(it) { PlaylistPicker.download.value = null } }
+    val vid = id ?: return
+    var lists by remember(vid) { mutableStateOf<List<Triple<String, String, Boolean>>?>(null) }
+    LaunchedEffect(vid) { lists = Repository.playlistsFor(vid) }
+    com.dew.ytclone.player.FloatingSheet({ PlaylistPicker.videoId.value = null }) {
+        androidx.compose.material3.Text("Save video to…", color = YT.Text, fontSize = 17.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp))
+        val l = lists
+        when {
+            l == null -> Loading(Modifier.fillMaxWidth().padding(24.dp))
+            l.isEmpty() -> androidx.compose.material3.Text("No playlists found", color = YT.TextSecondary, modifier = Modifier.padding(20.dp))
+            else -> l.forEach { (pid, title, has) ->
+                var checked by remember(pid) { mutableStateOf(has) }
+                Row(Modifier.fillMaxWidth().clickable {
+                    val t = !checked; checked = t
+                    scope.launch {
+                        val ok = Repository.editPlaylist(pid, vid, t)
+                        if (!ok) checked = !t
+                        android.widget.Toast.makeText(ctx, if (!ok) "Couldn't update" else if (t) "Saved to $title" else "Removed from $title", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    androidx.compose.material3.Checkbox(checked, null, colors = androidx.compose.material3.CheckboxDefaults.colors(checkedColor = YT.Text, checkmarkColor = YT.Bg))
+                    Spacer(Modifier.width(12.dp))
+                    androidx.compose.material3.Text(title, color = YT.Text, fontSize = 16.sp)
+                }
+            }
+        }
+    }
 }

@@ -236,6 +236,19 @@ fun AskPanel(videoId: String, d: StreamDetails?, onClose: () -> Unit) {
         PanelHeader("Ask about this video", onClose)
         HorizontalDivider(color = Color(0xFF3F3F3F))
         LazyColumn(Modifier.weight(1f), state = list, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item {
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFF1F1F1F))
+                    .clickable { Gemini.openApp(ctx, videoId, "") }.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    coil3.compose.AsyncImage("https://i.ytimg.com/vi/$videoId/mqdefault.jpg", null,
+                        Modifier.size(96.dp, 54.dp).clip(RoundedCornerShape(8.dp)), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(d?.title ?: "This video", fontSize = 14.sp, color = YT.Text, fontWeight = FontWeight.Medium, maxLines = 2,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        Text((d?.channelName?.plus(" · ") ?: "") + "youtube.com", fontSize = 12.sp, color = YT.TextSecondary, maxLines = 1)
+                    }
+                }
+            }
             if (chat.isEmpty()) items(suggestions) { (icon, text) -> Suggestion(icon, text) { send(text) } }
             items(chat.size) { i ->
                 val (q, a, model) = chat[i]
