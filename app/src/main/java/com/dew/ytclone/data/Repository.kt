@@ -181,7 +181,7 @@ object Repository {
         }
         val instant = info.uploadDate?.instant
         StreamDetails(
-            id = videoId, title = info.name, description = info.description?.content.orEmpty(),
+            id = videoId, title = plainText(info.name.orEmpty()), description = plainText(info.description?.content.orEmpty()),
             channelName = info.uploaderName.orEmpty(), channelId = info.uploaderUrl?.substringAfterLast("/"),
             channelUrl = info.uploaderUrl, channelAvatar = best(info.uploaderAvatars),
             subscribers = info.uploaderSubscriberCount.takeIf { it >= 0 }?.let { "${compact(it)} subscribers" },
@@ -234,7 +234,7 @@ object Repository {
             id = info.id, name = info.name, handle = null,
             avatar = best(info.avatars), banner = best(info.banners),
             subscribers = info.subscriberCount.takeIf { it >= 0 }?.let { "${compact(it)} subscribers" },
-            description = info.description, videos = first, tabs = tabs,
+            description = info.description?.let { plainText(it) }, videos = first, tabs = tabs,
         )
     }
 
@@ -318,10 +318,18 @@ object Repository {
         return rest
     }
 
+    /** YouTube sends descriptions/comments as HTML (<br>, <a href>, &apos;): turn it into plain text with real line breaks. */
+    fun plainText(t: String): String {
+        if (!t.contains('&') && !t.contains('<')) return t
+        val html = if (t.contains("<br", true)) t else t.replace("\n", "<br>")
+        return androidx.core.text.HtmlCompat.fromHtml(html, androidx.core.text.HtmlCompat.FROM_HTML_MODE_LEGACY).toString()
+            .replace("\u00A0", " ").trim()
+    }
+
     private fun comment(c: CommentsInfoItem) = CommentItem(
         id = c.commentId, author = c.uploaderName.orEmpty(), authorAvatar = best(c.uploaderAvatars),
         authorUrl = c.uploaderUrl, text = c.commentText?.content.orEmpty().let { t ->
-            if (t.contains('&') || t.contains('<')) androidx.core.text.HtmlCompat.fromHtml(t.replace("\n", "<br>"), androidx.core.text.HtmlCompat.FROM_HTML_MODE_LEGACY).toString().trim() else t
+            plainText(t)
         },
         likes = c.likeCount.takeIf { it > 0 }?.let { compact(it.toLong()) } ?: "",
         published = c.textualUploadDate.orEmpty(), replyCount = c.replyCount.coerceAtLeast(0),

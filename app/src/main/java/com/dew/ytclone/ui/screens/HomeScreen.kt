@@ -142,30 +142,38 @@ internal fun FeedPane(key: String, isSubs: Boolean) {
 @Composable
 internal fun HomeTopBar(unread: Int, loggedIn: Boolean, onBell: () -> Unit, onSearch: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().height(TopBarHeight).background(YT.Bg).padding(start = 16.dp, end = 4.dp),
+        Modifier.fillMaxWidth().height(TopBarHeight).background(YT.Bg).padding(start = 16.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Image(painterResource(R.drawable.ic_yt_logo), null, Modifier.size(width = 34.dp, height = 24.dp))
-        Spacer(Modifier.width(3.dp))
-        Text("YouTube", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1.1).sp, maxLines = 1)
+        Spacer(Modifier.width(4.dp))
+        // YouTube Premium wordmark: tall condensed bold
+        Text("Premium", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp, maxLines = 1,
+            fontFamily = PremiumFont)
         Spacer(Modifier.weight(1f))
-        IconButton(onClick = onBell) {
-            Box {
-                Icon(Icons.Outlined.NotificationsNone, "Notifications", tint = YT.Text, modifier = Modifier.size(28.dp).align(Alignment.Center))
-                if (loggedIn && unread > 0) {
-                    Text(
-                        if (unread > 9) "9+" else "$unread", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-4).dp)
-                            .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
-                            .clip(RoundedCornerShape(8.dp)).background(YT.Red).padding(horizontal = 4.dp),
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    )
-                }
+        // bell: badge drawn over an unclipped box so the "9+" is never cut
+        Box(Modifier.size(48.dp)) {
+            Box(Modifier.fillMaxSize().clip(CircleShape).pressable(0.9f, onClick = onBell), contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.NotificationsNone, "Notifications", tint = YT.Text, modifier = Modifier.size(28.dp))
             }
+            if (loggedIn && unread > 0) Text(
+                if (unread > 9) "9+" else "$unread", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                lineHeight = 13.sp, maxLines = 1, softWrap = false,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = 4.dp)
+                    .wrapContentSize(unbounded = true)
+                    .defaultMinSize(minWidth = 20.dp, minHeight = 18.dp)
+                    .clip(RoundedCornerShape(50)).background(YT.Red).padding(horizontal = 5.dp, vertical = 2.dp),
+            )
         }
-        IconButton(onClick = onSearch) { Icon(Icons.Outlined.Search, "Search", tint = YT.Text, modifier = Modifier.size(28.dp)) }
+        Box(Modifier.size(48.dp).clip(CircleShape).pressable(0.9f, onClick = onSearch), contentAlignment = Alignment.Center) {
+            Icon(Icons.Outlined.Search, "Search", tint = YT.Text, modifier = Modifier.size(28.dp))
+        }
     }
 }
+
+/** Condensed bold system font, close to the YouTube Premium wordmark. */
+internal val PremiumFont = androidx.compose.ui.text.font.FontFamily(android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.BOLD))
 
 /** Horizontal strip of subscribed channels on top of the Subs feed. */
 @Composable

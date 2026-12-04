@@ -27,7 +27,18 @@ object RecentSearches {
         save(ctx, l); return l
     }
 
+    /** thumbnail of the video watched from this search (shown next to the history entry) */
+    fun thumb(ctx: Context, q: String): String? =
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("thumb:" + q.lowercase(), null)
+
+    fun setThumb(ctx: Context, q: String, url: String) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("thumb:" + q.trim().lowercase(), url).apply()
+    }
+
+    fun clear(ctx: Context) { ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply() }
+
     fun remove(ctx: Context, q: String): List<String> {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("thumb:" + q.lowercase()).apply()
         val l = load(ctx).filterNot { it == q }
         save(ctx, l); return l
     }

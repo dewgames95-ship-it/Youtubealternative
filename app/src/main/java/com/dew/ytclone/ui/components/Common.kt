@@ -14,6 +14,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Sensors
+import androidx.compose.material.icons.filled.ThumbUp
+import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
@@ -103,36 +108,84 @@ fun ChipRow(chips: List<String>, selected: Int, onSelect: (Int) -> Unit, modifie
 
 // ---------------------------------------------------------------- video cards
 
-/** Full-width card used in Home / Subscriptions / Search (thumbnail edge to edge). */
+/**
+ * 2026 YouTube feed card: rounded tile tinted with the thumbnail's colour, title under the thumbnail,
+ * then avatar + channel / views and quick actions (like, comments, save, more).
+ */
 @Composable
 fun VideoCard(v: VideoItem, onMore: (() -> Unit)? = null) {
     val nav = LocalNavigator.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    val view = androidx.compose.ui.platform.LocalView.current
     var menu by remember { mutableStateOf(false) }
-    if (menu) VideoMenuSheet(v) { menu = false }
+    var liked by remember(v.id) { mutableStateOf(false) }
     val thumb = remember { arrayOfNulls<androidx.compose.ui.geometry.Rect>(1) }
-    Column(Modifier.fillMaxWidth().pressable(0.98f, onLongClick = { menu = true }) { nav.video(v, thumb[0]) }.padding(bottom = 22.dp)) {
+    var tint by remember(v.thumbnail) { mutableStateOf(CardBase) }
+    LaunchedEffect(v.thumbnail) {
+        com.dew.ytclone.player.Ambient.color(ctx, v.thumbnail)?.let { tint = androidx.compose.ui.graphics.lerp(CardBase, Color(it), 0.13f) }
+    }
+    val bg by androidx.compose.animation.animateColorAsState(tint, androidx.compose.animation.core.tween(400), label = "card")
+    fun toast(s: String) = android.widget.Toast.makeText(ctx, s, android.widget.Toast.LENGTH_SHORT).show()
+
+    Column(
+        Modifier.fillMaxWidth().padding(bottom = 14.dp).clip(RoundedCornerShape(16.dp))
+            .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(bg, CardBase)))
+            .pressable(0.985f, onLongClick = { menu = true }) { nav.video(v, thumb[0]) }
+    ) {
+        if (menu) VideoMenuSheet(v) { menu = false }
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(YT.Chip)
             .onGloballyPositioned { thumb[0] = it.boundsInWindow() }) {
             AsyncImage(v.thumbnail, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             when {
-                v.isLive -> Badge("LIVE", Modifier.align(Alignment.BottomEnd).padding(10.dp), bg = YT.Red)
+                v.isLive -> LiveBadge(Modifier.align(Alignment.BottomEnd).padding(10.dp))
                 v.duration != null -> Badge(v.duration, Modifier.align(Alignment.BottomEnd).padding(10.dp))
             }
             watched(v)?.let { ProgressLine(it, Modifier.align(Alignment.BottomStart)) }
         }
-        Row(Modifier.padding(start = 14.dp, top = 12.dp, end = 4.dp)) {
+        Text(v.title, fontSize = 17.sp, lineHeight = 22.sp, color = YT.Text, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp))
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Avatar(v.channelAvatar, 40.dp, v.channelName,
-                Modifier.clickable(enabled = v.channelId != null) { v.channelId?.let { nav.channel(it) } })
-            Spacer(Modifier.width(14.dp))
+                Modifier.clip(CircleShape).clickable(enabled = v.channelId != null) { v.channelId?.let { nav.channel(it) } })
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(v.title, fontSize = 16.sp, lineHeight = 21.sp, color = YT.Text, fontWeight = FontWeight.Medium,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.height(3.dp))
-                Text(listOf(v.channelName, v.meta.replace(" · ", "  ·  ")).filter { it.isNotBlank() }.joinToString("  ·  "),
-                    fontSize = 13.sp, color = YT.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (v.channelName.isNotBlank()) Text(v.channelName, fontSize = 14.sp, color = YT.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val meta = if (v.isLive) v.views?.replace(" views", " watching") ?: "Live" else v.meta.replace(" · ", "  ·  ")
+                if (meta.isNotBlank()) Text(meta, fontSize = 14.sp, lineHeight = 18.sp, color = YT.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            MoreButton(v, onMore ?: { menu = true })
+            CardAction(if (liked) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp, "Like") {
+                if (!com.dew.ytclone.data.auth.AuthStore.loggedIn.value) { toast("Sign in to like videos"); return@CardAction }
+                val t = !liked; liked = t; Haptics.confirm(view)
+                scope.launch { if (!(if (t) Repository.like(v.id) else Repository.removeLike(v.id))) liked = !t }
+            }
+            CardAction(Icons.AutoMirrored.Outlined.Chat, "Comments") { nav.video(v, thumb[0]) }
+            CardAction(Icons.Outlined.BookmarkBorder, "Save") {
+                if (!com.dew.ytclone.data.auth.AuthStore.loggedIn.value) { toast("Sign in to save videos"); return@CardAction }
+                scope.launch { toast(if (Repository.addToWatchLater(v.id)) "Saved to Watch later" else "Couldn't save") }
+            }
+            MoreButton(v, onMore)
         }
+    }
+}
+
+private val CardBase = Color(0xFF212121)
+
+@Composable
+private fun CardAction(icon: androidx.compose.ui.graphics.vector.ImageVector, desc: String, onClick: () -> Unit) {
+    Box(Modifier.size(42.dp).clip(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, desc, tint = YT.Text, modifier = Modifier.size(24.dp))
+    }
+}
+
+/** Red "((•)) LIVE" pill. */
+@Composable
+fun LiveBadge(modifier: Modifier = Modifier) {
+    Row(modifier.clip(RoundedCornerShape(50)).background(Color(0xFFCC0000)).padding(horizontal = 8.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Filled.Sensors, null, tint = Color.White, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(4.dp))
+        Text("LIVE", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 
@@ -162,7 +215,7 @@ fun CompactVideoCard(v: VideoItem, index: Int? = null, onMore: (() -> Unit)? = n
             if (v.meta.isNotBlank()) Text(v.meta.replace(" views", "").replace(" · ", "   ").let { if (v.views != null) "▷$it" else it },
                 fontSize = 13.sp, color = YT.TextSecondary, maxLines = 1)
         }
-        MoreButton(v, onMore ?: { menu = true })
+        MoreButton(v, onMore)
     }
 }
 
@@ -177,41 +230,52 @@ fun ProgressLine(f: Float, modifier: Modifier = Modifier) {
 @Composable
 fun MoreButton(v: VideoItem, onMore: (() -> Unit)? = null) {
     var open by remember { mutableStateOf(false) }
-    if (open) VideoMenuSheet(v) { open = false }
-    IconButton(onClick = { onMore?.invoke() ?: run { open = true } }, modifier = Modifier.size(36.dp)) {
-        Icon(Icons.Filled.MoreHoriz, null, tint = YT.Text, modifier = Modifier.size(22.dp))
+    Box {
+        IconButton(onClick = { onMore?.invoke() ?: run { open = true } }, modifier = Modifier.size(36.dp)) {
+            Icon(Icons.Filled.MoreHoriz, null, tint = YT.Text, modifier = Modifier.size(22.dp))
+        }
+        if (open) VideoMenuSheet(v) { open = false }
     }
 }
-/** Vertical 9:16 Shorts card with title overlay (Home shelf / search grid). */
+/** Vertical Shorts card with title overlay (search grid / channel). */
 @Composable
-fun ShortCard(v: VideoItem, modifier: Modifier = Modifier) {
+fun ShortCard(v: VideoItem, modifier: Modifier = Modifier, rounded: Boolean = true, ratio: Float = 9f / 16f) {
     val nav = LocalNavigator.current
-    Box(modifier.pressable(0.96f) { nav.shorts(v.id) }.aspectRatio(9f / 16f).clip(RoundedCornerShape(12.dp)).background(YT.Chip)) {
+    var menu by remember { mutableStateOf(false) }
+    Box(modifier.pressable(0.96f, onLongClick = { menu = true }) { nav.shorts(v.id) }.aspectRatio(ratio)
+        .then(if (rounded) Modifier.clip(RoundedCornerShape(12.dp)) else Modifier).background(YT.Chip)) {
+        if (menu) VideoMenuSheet(v) { menu = false }
         AsyncImage(v.thumbnail, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        Icon(Icons.Filled.MoreHoriz, null, tint = Color.White, modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(20.dp))
+        if (isNew(v)) Text("New", color = Color(0xFF0F0F0F), fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+            modifier = Modifier.align(Alignment.TopStart).padding(8.dp).clip(RoundedCornerShape(6.dp)).background(Color.White)
+                .padding(horizontal = 6.dp, vertical = 2.dp))
+        Icon(Icons.Filled.MoreHoriz, null, tint = Color.White, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(22.dp))
         Box(Modifier.align(Alignment.BottomStart).fillMaxWidth()
-            .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000))))
-            .padding(8.dp)) {
-            Column {
-                Text(v.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                v.views?.let { Text(it, color = Color(0xFFDDDDDD), fontSize = 12.sp) }
-            }
+            .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Color(0xB3000000))))
+            .padding(start = 10.dp, end = 10.dp, top = 24.dp, bottom = 10.dp)) {
+            Text(v.title, color = Color.White, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                style = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Color(0x99000000), blurRadius = 6f)))
         }
     }
 }
 
+/** "New" badge for uploads from the last couple of days. */
+private fun isNew(v: VideoItem): Boolean = v.published?.let { p ->
+    listOf("second", "minute", "hour", "1 day").any { p.contains(it, ignoreCase = true) }
+} ?: false
+
+/** Home "Shorts" section: rounded tile with a 2x2 grid of tall cards (2026 app). */
 @Composable
 fun ShortsShelfRow(title: String, shorts: List<VideoItem>) {
-    Column(Modifier.padding(vertical = 8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Icon(androidx.compose.ui.res.painterResource(com.dew.ytclone.R.drawable.ic_shorts), null, tint = YT.Red, modifier = Modifier.size(24.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(title.ifBlank { "Shorts" }, style = MaterialTheme.typography.titleLarge)
+    Column(Modifier.fillMaxWidth().padding(bottom = 14.dp).clip(RoundedCornerShape(16.dp)).background(CardBase)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 10.dp)) {
+            Text(title.ifBlank { "Shorts" }, color = YT.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Icon(Icons.Filled.MoreHoriz, null, tint = YT.Text, modifier = Modifier.padding(10.dp).size(22.dp))
         }
-        // 2-column grid of tall cards
-        shorts.take(4).chunked(2).forEach { row ->
-            Row(Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { ShortCard(it, Modifier.weight(1f)) }
+        shorts.take(4).chunked(2).forEachIndexed { r, row ->
+            Row(Modifier.fillMaxWidth().padding(bottom = if (r == 0) 3.dp else 0.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                row.forEach { ShortCard(it, Modifier.weight(1f), rounded = false, ratio = 0.66f) }
                 if (row.size == 1) Spacer(Modifier.weight(1f))
             }
         }

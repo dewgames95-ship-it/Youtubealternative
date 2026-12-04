@@ -26,7 +26,7 @@ import com.dew.ytclone.ui.theme.YT
 import com.dew.ytclone.update.UpdateManager
 import kotlinx.coroutines.launch
 
-private val QUALITIES = listOf("high" to "Higher picture quality", "auto" to "Auto (recommended)", "saver" to "Data saver", "2160" to "2160p", "1440" to "1440p", "1080" to "1080p", "720" to "720p", "480" to "480p")
+private val QUALITIES = listOf("auto" to "Auto 720p–1080p+ (recommended)", "high" to "Higher picture quality", "saver" to "Data saver", "2160" to "2160p", "1440" to "1440p", "1080" to "1080p", "720" to "720p", "480" to "480p")
 
 @Composable
 fun SettingsScreen() {
@@ -53,7 +53,7 @@ fun SettingsScreen() {
                 Icons.Outlined.AccountCircle, "Account",
                 if (loggedIn) (account?.name ?: "Signed in") + " · Tap to sign out" else "Not signed in · Tap to sign in",
             ) { if (loggedIn) signOutDialog = true else nav.login() }
-            SettingRow(Icons.Outlined.HighQuality, "Default video quality", QUALITIES.firstOrNull { it.first == quality }?.second ?: "Higher picture quality") { qualityDialog = true }
+            SettingRow(Icons.Outlined.HighQuality, "Default video quality", QUALITIES.firstOrNull { it.first == quality }?.second ?: "Auto 720p–1080p+ (recommended)") { qualityDialog = true }
             SettingRow(Icons.Outlined.PlayCircleOutline, "Autoplay", "Play the next video automatically", trailing = {
                 Switch(checked = autoplay, onCheckedChange = { autoplay = it; Prefs.autoplay = it })
             }) { autoplay = !autoplay; Prefs.autoplay = autoplay }

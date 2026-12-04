@@ -10,8 +10,8 @@ object Prefs {
 
     /** "high" (default, highest available), "auto", "saver" or a fixed height like "1080" */
     var defaultQuality: String
-        get() = sp.getString("quality2", "high") ?: "high"
-        set(v) { sp.edit().putString("quality2", v).apply() }
+        get() = sp.getString("quality3", "auto") ?: "auto"
+        set(v) { sp.edit().putString("quality3", v).apply() }
 
     /** Gemini API key for "Ask about this video" (stored only on this phone). */
     var geminiKey: String

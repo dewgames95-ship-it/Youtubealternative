@@ -598,7 +598,7 @@ private fun speedLabel(s: Float): String {
 }
 
 private fun modeLabel(mode: String) = when (mode) {
-    "auto" -> "Auto"; "saver" -> "Data saver"; "fixed" -> "Advanced"; else -> "Higher picture quality"
+    "auto" -> "Auto (720p+)"; "saver" -> "Data saver"; "fixed" -> "Advanced"; else -> "Higher picture quality"
 }
 
 /** Floating rounded sheet like the YouTube app's player menus. */
@@ -649,7 +649,7 @@ fun PlayerSettingsSheet(onDismiss: () -> Unit) {
                     Text("Quality for current video", fontSize = 17.sp, color = YT.Text)
                     if (quality > 0) Text("  •  ${quality}p", fontSize = 17.sp, color = YT.TextSecondary)
                 }
-                CheckRow("Auto (recommended)", "Adjusts to give you the best experience for your conditions", mode == "auto") { PlayerController.setQualityMode("auto"); onDismiss() }
+                CheckRow("Auto (recommended)", "720p to 1080p and higher, adjusts to your network speed", mode == "auto") { PlayerController.setQualityMode("auto"); onDismiss() }
                 CheckRow("Higher picture quality", "Uses more data", mode == "high") { PlayerController.setQualityMode("high"); onDismiss() }
                 CheckRow("Data saver", "Lower picture quality", mode == "saver") { PlayerController.setQualityMode("saver"); onDismiss() }
                 CheckRow("Advanced", "Select a specific resolution", mode == "fixed") { page = 2 }

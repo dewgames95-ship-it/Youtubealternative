@@ -6,7 +6,8 @@
         <item name="android:windowLightStatusBar">false</item>
         <!-- native Android 12+ splash: dark background + logo, like the YouTube app -->
         <item name="android:windowSplashScreenBackground">#0F0F0F</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_logo</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_premium</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">#FFFFFF</item>
         <item name="android:windowSplashScreenAnimationDuration">300</item>
     </style>
 </resources>

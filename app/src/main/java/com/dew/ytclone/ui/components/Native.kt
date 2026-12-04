@@ -13,10 +13,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.ui.unit.sp
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -32,8 +33,6 @@ import com.dew.ytclone.App
 import com.dew.ytclone.data.Repository
 import com.dew.ytclone.data.auth.AuthStore
 import com.dew.ytclone.data.model.VideoItem
-import com.dew.ytclone.player.FloatingSheet
-import com.dew.ytclone.player.SheetItem
 import com.dew.ytclone.ui.LocalNavigator
 import com.dew.ytclone.ui.theme.YT
 import kotlinx.coroutines.launch
@@ -92,9 +91,9 @@ fun shimmerBrush(): Brush {
 /** Placeholder for a full-width video card while the feed loads. */
 @Composable
 fun SkeletonVideoCard(brush: Brush = shimmerBrush()) {
-    Column(Modifier.fillMaxWidth().padding(bottom = 22.dp)) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 14.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF1A1A1A)).padding(bottom = 16.dp)) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(brush))
-        Row(Modifier.padding(start = 14.dp, top = 12.dp, end = 14.dp)) {
+        Row(Modifier.padding(start = 16.dp, top = 14.dp, end = 16.dp)) {
             Box(Modifier.size(40.dp).clip(CircleShape).background(brush))
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
@@ -143,7 +142,7 @@ object HiddenVideos {
 
 // ---------------------------------------------------------------- video menu (3-dot / long press)
 
-/** Bottom sheet with the real app's video actions. */
+/** Rounded popup menu with the real app's video actions (3-dot / long press). */
 @Composable
 fun VideoMenuSheet(v: VideoItem, onDismiss: () -> Unit) {
     val nav = LocalNavigator.current
@@ -151,22 +150,34 @@ fun VideoMenuSheet(v: VideoItem, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     val loggedIn by AuthStore.loggedIn.collectAsState()
     fun toast(s: String) = android.widget.Toast.makeText(ctx, s, android.widget.Toast.LENGTH_SHORT).show()
-    FloatingSheet(onDismiss) {
-        SheetItem(Icons.AutoMirrored.Outlined.PlaylistAdd, "Save to Watch later") {
+    androidx.compose.material3.DropdownMenu(
+        expanded = true, onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(18.dp), containerColor = Color(0xFF282828),
+        offset = androidx.compose.ui.unit.DpOffset((-8).dp, 0.dp),
+        modifier = Modifier.widthIn(min = 260.dp),
+    ) {
+        MenuItem(Icons.Outlined.BookmarkBorder, "Save to Watch later") {
             onDismiss()
-            if (!loggedIn) { toast("Sign in to save videos"); return@SheetItem }
+            if (!loggedIn) { toast("Sign in to save videos"); return@MenuItem }
             scope.launch { toast(if (Repository.addToWatchLater(v.id)) "Saved to Watch later" else "Couldn't save") }
         }
-        SheetItem(Icons.Outlined.Share, "Share") {
+        MenuItem(Icons.Outlined.Block, "Not interested") { onDismiss(); HiddenVideos.hide(v.id); toast("Video removed") }
+        MenuItem(Icons.Outlined.Share, "Share") {
             onDismiss()
             ctx.startActivity(android.content.Intent.createChooser(
                 android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, v.url), null))
         }
-        SheetItem(Icons.Outlined.Block, "Not interested") {
-            onDismiss(); HiddenVideos.hide(v.id); toast("Video removed")
-        }
-        if (v.channelId != null) SheetItem(Icons.Outlined.AccountCircle, "Go to channel") {
-            onDismiss(); nav.channel(v.channelId)
-        }
+        if (v.channelId != null) MenuItem(Icons.Outlined.AccountCircle, "Go to channel") { onDismiss(); nav.channel(v.channelId) }
     }
+}
+
+@Composable
+private fun MenuItem(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, onClick: () -> Unit) {
+    androidx.compose.material3.DropdownMenuItem(
+        text = { androidx.compose.material3.Text(text, color = YT.Text, fontSize = 18.sp, maxLines = 1) },
+        leadingIcon = { androidx.compose.material3.Icon(icon, null, tint = YT.Text, modifier = Modifier.size(26.dp)) },
+        onClick = onClick,
+        contentPadding = PaddingValues(start = 20.dp, end = 28.dp),
+        modifier = Modifier.height(60.dp),
+    )
 }

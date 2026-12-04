@@ -40,6 +40,11 @@ object PlayerController {
             )
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
+            // assume a good connection at start so Auto begins at ~1080p, then adapts to the measured speed
+            .setBandwidthMeter(
+                androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(App.instance)
+                    .setInitialBitrateEstimate(8_000_000L).build()
+            )
             // start fast (1s buffered) but keep a big buffer ahead so the video doesn't stop
             .setLoadControl(
                 androidx.media3.exoplayer.DefaultLoadControl.Builder()
@@ -84,7 +89,7 @@ object PlayerController {
     private var fixedHeight = com.dew.ytclone.data.Prefs.defaultQuality.toIntOrNull() ?: 1080
     private fun modeFromPrefs(): String = com.dew.ytclone.data.Prefs.defaultQuality.let { if (it.toIntOrNull() != null) "fixed" else it }
     private fun wantedHeight(): Int = when (_qualityMode.value) {
-        "auto" -> 1080; "saver" -> 360; "fixed" -> fixedHeight
+        "auto" -> 1080; "saver" -> 480; "fixed" -> fixedHeight
         else -> {
             val dm = App.instance.resources.displayMetrics
             val short = minOf(dm.widthPixels, dm.heightPixels)
@@ -136,6 +141,11 @@ object PlayerController {
 
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) { _isPlaying.value = isPlaying }
+        // Auto (adaptive) quality: show the height that is actually playing
+        override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
+            if (_qualityMode.value == "auto" && videoSize.height > 0)
+                _quality.value = minOf(videoSize.width, videoSize.height).let { s -> listOf(144, 240, 360, 480, 720, 1080, 1440, 2160, 4320).firstOrNull { it >= s - 8 } ?: s }
+        }
         override fun onPlaybackStateChanged(state: Int) {
             _buffering.value = state == Player.STATE_BUFFERING
             tick()
@@ -147,7 +157,11 @@ object PlayerController {
         }
         override fun onPlayerError(error: PlaybackException) {
             val d = _details.value
-            if (d != null && fallbackStep < 2) {
+            if (d != null && adaptiveActive) {
+                // adaptive source failed: retry the same video with a single fixed stream
+                adaptiveOff = true; adaptiveActive = false
+                runCatching { prepare(d, player.currentPosition, autoPlay = true) }.onFailure { _error.value = it.message ?: "Playback error" }
+            } else if (d != null && fallbackStep < 2) {
                 fallbackStep++
                 val pos = player.currentPosition
                 runCatching { prepare(d, pos, autoPlay = true) }
@@ -181,7 +195,7 @@ object PlayerController {
         scope.launch { _dislikes.value = Dislikes.count(video.id) }
         _details.value = null; _error.value = null; _loading.value = true
         _position.value = 0; _duration.value = 0; _buffered.value = 0
-        fallbackStep = 0
+        fallbackStep = 0; adaptiveOff = false; adaptiveActive = false
         val p = player
         p.stop(); p.clearMediaItems()
         job = scope.launch {
@@ -288,8 +302,12 @@ object PlayerController {
             if (d.isLive && d.hlsUrl != null) {
                 return Built(HlsMediaSource.Factory(http).createMediaSource(mediaItem(d, d.hlsUrl)), 0, 0)
             }
-            val v = pickVideo(d, wanted, videoOnly = true)
             val a = pickAudio(d)
+            if (dash && a != null && _qualityMode.value == "auto" && !adaptiveOff) {
+                runCatching { adaptiveSource(d, a) }.onFailure { android.util.Log.w("Player", "adaptive failed", it) }
+                    .getOrNull()?.let { return Built(it, 0, 0) }
+            }
+            val v = pickVideo(d, wanted, videoOnly = true)
             if (v != null && a != null) {
                 return Built(MergingMediaSource(src(v), src(a)), 0, v.quality)
             }
@@ -305,6 +323,70 @@ object PlayerController {
         return d.audioStreams.maxByOrNull { it.bitrate }?.let { Built(prog(it.url).createMediaSource(mediaItem(d, it.url)), 2, 0) }
     }
 
+    /** Per-request User-Agent (visionOS urls need their own), so one source can mix stream urls. */
+    private fun mixedFactory(): androidx.media3.datasource.DataSource.Factory =
+        androidx.media3.datasource.ResolvingDataSource.Factory(
+            DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true).setConnectTimeoutMs(15_000).setReadTimeoutMs(20_000)
+        ) { spec -> spec.withAdditionalHeaders(mapOf("User-Agent" to uaFor(spec.uri.toString()))) }
+
+    private fun parseRep(d: StreamDetails, o: StreamOption): androidx.media3.exoplayer.dash.manifest.Representation? {
+        val ii = o.itagItem as? org.schabi.newpipe.extractor.services.youtube.ItagItem ?: return null
+        if (o.delivery != "PROGRESSIVE_HTTP") return null
+        val mpd = org.schabi.newpipe.extractor.services.youtube.dashmanifestcreators.YoutubeProgressiveDashManifestCreator
+            .fromProgressiveStreamingUrl(o.url, ii, d.durationSec)
+        val m = androidx.media3.exoplayer.dash.manifest.DashManifestParser()
+            .parse(Uri.parse(o.url), java.io.ByteArrayInputStream(mpd.toByteArray()))
+        return m.getPeriod(0).adaptationSets.firstOrNull()?.representations?.firstOrNull()
+    }
+
+    /**
+     * Auto quality like the YouTube app: one DASH source holding every rendition of one codec from 720p up to
+     * the best available. ExoPlayer starts around 1080p and moves up/down with the measured speed, never below 720p.
+     */
+    private fun adaptiveSource(d: StreamDetails, audio: StreamOption): MediaSource? {
+        val all = d.videoStreams.filter { it.videoOnly && it.height > 0 && it.itagItem != null && it.delivery == "PROGRESSIVE_HTTP" }
+        if (all.isEmpty()) return null
+        fun family(o: StreamOption) = ((o.itagItem as? org.schabi.newpipe.extractor.services.youtube.ItagItem)?.codec ?: o.mime)
+            .substringBefore('.').lowercase()
+        // codec: the one that reaches the highest quality among those the phone decodes in hardware
+        // (so 1440p/4K can be tried), else the same codec as the normal pick (avc1 / vp09 / av01)
+        val ref = pickVideo(d, 1080, videoOnly = true) ?: return null
+        val hwFams = all.map { family(it) }.distinct().filter { hwDecoder(it) }
+        val chosen = hwFams.maxWithOrNull(compareBy({ f -> all.filter { family(it) == f }.maxOf { it.quality } }, { if (it == "avc1") 1 else 0 }))
+            ?: family(ref)
+        val fam = all.filter { family(it) == chosen }
+        val best = fam.groupBy { it.quality }.mapValues { (_, l) -> l.maxWith(compareBy({ it.fps }, { it.bitrate })) }
+        val picks = best.filterKeys { it >= 720 }.values.sortedBy { it.quality }.ifEmpty { listOf(ref) }
+        if (picks.size < 2) return null // nothing to adapt between: use the single-stream path
+        val videoReps = picks.mapNotNull { runCatching { parseRep(d, it) }.getOrNull() }
+        val audioRep = parseRep(d, audio) ?: return null
+        if (videoReps.size < 2) return null
+        val sets = listOf(
+            androidx.media3.exoplayer.dash.manifest.AdaptationSet(0, C.TRACK_TYPE_VIDEO, videoReps, emptyList(), emptyList(), emptyList()),
+            androidx.media3.exoplayer.dash.manifest.AdaptationSet(1, C.TRACK_TYPE_AUDIO, listOf(audioRep), emptyList(), emptyList(), emptyList()),
+        )
+        val manifest = androidx.media3.exoplayer.dash.manifest.DashManifest(
+            C.TIME_UNSET, d.durationSec * 1000, 1500, false, C.TIME_UNSET, C.TIME_UNSET, C.TIME_UNSET, C.TIME_UNSET,
+            null, null, null, null, listOf(androidx.media3.exoplayer.dash.manifest.Period("0", 0, sets)),
+        )
+        return androidx.media3.exoplayer.dash.DashMediaSource.Factory(mixedFactory()).createMediaSource(manifest, mediaItem(d, picks.last().url))
+    }
+
+    private var adaptiveActive = false
+    private var adaptiveOff = false
+
+    private val hwCache = HashMap<String, Boolean>()
+    /** true if a hardware decoder exists for this YouTube codec family */
+    private fun hwDecoder(family: String): Boolean = hwCache.getOrPut(family) {
+        val mime = when (family) { "avc1" -> "video/avc"; "vp9", "vp09" -> "video/x-vnd.on2.vp9"; "av01" -> "video/av01"; else -> return@getOrPut false }
+        runCatching {
+            android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).codecInfos.any { ci ->
+                !ci.isEncoder && ci.supportedTypes.any { it.equals(mime, true) } &&
+                    (android.os.Build.VERSION.SDK_INT < 29 || ci.isHardwareAccelerated)
+            }
+        }.getOrDefault(false)
+    }
+
     private fun prepare(d: StreamDetails, startMs: Long, autoPlay: Boolean) {
         val wanted = wantedHeight()
         val step = fallbackStep
@@ -314,6 +396,7 @@ object PlayerController {
             val b = withContext(Dispatchers.IO) { runCatching { buildSource(d, wanted, step, dash = true) }.getOrNull() }
             if (b == null) { _error.value = "No playable stream found"; return@launch }
             fallbackStep = b.step
+            adaptiveActive = b.step == 0 && b.height == 0 && !d.isLive
             if (b.height > 0) _quality.value = b.height
             val p = player
             if (d.isLive) p.setMediaSource(b.source) else p.setMediaSource(b.source, startMs)
@@ -342,7 +425,7 @@ object PlayerController {
         val d = _details.value ?: return
         val pos = player.currentPosition
         val playing = player.playWhenReady
-        fallbackStep = 0
+        fallbackStep = 0; adaptiveOff = false; adaptiveActive = false
         runCatching { prepare(d, pos, playing) }.onFailure { _error.value = it.message }
     }
 
