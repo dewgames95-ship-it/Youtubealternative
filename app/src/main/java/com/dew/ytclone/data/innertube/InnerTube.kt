@@ -81,6 +81,12 @@ object InnerTube {
     suspend fun subscribe(channelId: String) = post("subscription/subscribe", JSONObject().put("channelIds", JSONArray().put(channelId)))
     suspend fun unsubscribe(channelId: String) = post("subscription/unsubscribe", JSONObject().put("channelIds", JSONArray().put(channelId)))
 
+    suspend fun removeFromWatchLater(videoId: String) = post(
+        "browse/edit_playlist", JSONObject().put("playlistId", "WL").put(
+            "actions", JSONArray().put(JSONObject().put("removedVideoId", videoId).put("action", "ACTION_REMOVE_VIDEO_BY_VIDEO_ID"))
+        )
+    )
+
     suspend fun addToWatchLater(videoId: String) = post(
         "browse/edit_playlist", JSONObject().put("playlistId", "WL").put(
             "actions", JSONArray().put(JSONObject().put("addedVideoId", videoId).put("action", "ACTION_ADD_VIDEO"))

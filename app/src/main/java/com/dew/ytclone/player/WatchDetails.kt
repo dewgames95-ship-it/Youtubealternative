@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.ThumbUp
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.CalendarToday
@@ -43,6 +44,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dew.ytclone.data.Repository
@@ -51,6 +53,7 @@ import com.dew.ytclone.data.model.CommentItem
 import com.dew.ytclone.data.model.StreamDetails
 import com.dew.ytclone.data.model.VideoItem
 import com.dew.ytclone.ui.LocalNavigator
+import com.dew.ytclone.ui.components.pressable
 import com.dew.ytclone.ui.components.Avatar
 import com.dew.ytclone.ui.components.ErrorView
 import com.dew.ytclone.ui.components.Loading
@@ -64,6 +67,7 @@ class WatchActions(private val videoId: String) {
     var liked by mutableStateOf(false)
     var disliked by mutableStateOf(false)
     var subscribed by mutableStateOf(false)
+    var saved by mutableStateOf(false)
     var loaded by mutableStateOf(false)
 }
 
@@ -81,8 +85,7 @@ fun TitleBlock(video: VideoItem, d: StreamDetails?, onMore: () -> Unit) {
         Spacer(Modifier.height(6.dp))
         val channel = d?.channelName?.ifBlank { null } ?: video.channelName
         val dl by PlayerController.dislikes.collectAsState()
-        val likes = d?.likes?.takeIf { it >= 0 }?.let { "${Repository.compact(it)} likes" +
-            (dl?.takeIf { n -> n > 0 }?.let { n -> " · ${Repository.compact(n)} dislikes" } ?: "") }
+        val likes: String? = null // counts now sit under the like / dislike icons
         val views = d?.views?.takeIf { it >= 0 }?.let { "${Repository.compact(it)} views" } ?: video.views
         val date = d?.uploadDate ?: video.published
         Text(
@@ -119,7 +122,7 @@ fun ChannelActionsRow(video: VideoItem, d: StreamDetails?, acts: WatchActions, o
         Spacer(Modifier.width(10.dp))
         val subscribed = acts.subscribed
         Row(
-            Modifier.height(40.dp).clip(RoundedCornerShape(50))
+            Modifier.height(34.dp).clip(RoundedCornerShape(50))
                 .background(if (subscribed) CardBg else YT.SubscribeBg)
                 .clickable(enabled = channelId != null) {
                     if (!requireLogin()) return@clickable
@@ -131,22 +134,25 @@ fun ChannelActionsRow(video: VideoItem, d: StreamDetails?, acts: WatchActions, o
                         if (!ok) { acts.subscribed = !target; toast(ctx, "Something went wrong") }
                     }
                 }
-                .padding(horizontal = 14.dp),
+                .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (subscribed) { Icon(Icons.Outlined.NotificationsNone, null, tint = YT.Text, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(6.dp)) }
-            Text(if (subscribed) "Subscribed" else "Subscribe", fontSize = 15.sp, fontWeight = FontWeight.Medium,
+            if (subscribed) { Icon(Icons.Outlined.NotificationsNone, null, tint = YT.Text, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)) }
+            Text(if (subscribed) "Subscribed" else "Subscribe", fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                 color = if (subscribed) YT.Text else YT.SubscribeText)
             val subs = d?.subscribers?.substringBefore(" ")?.takeIf { it.isNotBlank() && it.any(Char::isDigit) }
             if (subs != null) {
-                Text("  $subs", fontSize = 13.sp,
+                Text(" $subs", fontSize = 12.sp,
                     color = (if (subscribed) YT.Text else YT.SubscribeText).copy(alpha = 0.7f))
             }
         }
         Spacer(Modifier.width(4.dp))
         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-        ActionIcon(if (acts.liked) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp, "Like", box = 40.dp) {
+        val dl by PlayerController.dislikes.collectAsState()
+        val likeN = d?.likes?.takeIf { it >= 0 }?.let { Repository.compact(it + if (acts.liked) 1 else 0) }
+        val dislikeN = dl?.let { Repository.compact(it + if (acts.disliked) 1 else 0) }
+        ActionIcon(if (acts.liked) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp, "Like", box = 44.dp, under = likeN ?: "Like") {
             if (!requireLogin()) return@ActionIcon
             val target = !acts.liked
             acts.liked = target; if (target) acts.disliked = false; com.dew.ytclone.ui.components.Haptics.confirm(hv)
@@ -155,7 +161,7 @@ fun ChannelActionsRow(video: VideoItem, d: StreamDetails?, acts: WatchActions, o
                 if (!ok) { acts.liked = !target; toast(ctx, "Something went wrong") }
             }
         }
-        ActionIcon(if (acts.disliked) Icons.Filled.ThumbDown else Icons.Outlined.ThumbDown, "Dislike", box = 40.dp) {
+        ActionIcon(if (acts.disliked) Icons.Filled.ThumbDown else Icons.Outlined.ThumbDown, "Dislike", box = 44.dp, under = dislikeN ?: "Dislike") {
             if (!requireLogin()) return@ActionIcon
             val target = !acts.disliked
             acts.disliked = target; if (target) acts.liked = false; com.dew.ytclone.ui.components.Haptics.click(hv)
@@ -164,12 +170,17 @@ fun ChannelActionsRow(video: VideoItem, d: StreamDetails?, acts: WatchActions, o
                 if (!ok) { acts.disliked = !target; toast(ctx, "Something went wrong") }
             }
         }
-        ActionIcon(Icons.Outlined.AutoAwesome, "Ask", box = 40.dp, onClick = onAsk)
-        ActionIcon(Icons.Outlined.BookmarkBorder, "Save to Watch later", box = 40.dp) {
+        ActionIcon(Icons.Outlined.AutoAwesome, "Ask", box = 44.dp, under = "Ask", onClick = onAsk)
+        ActionIcon(if (acts.saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder, "Save to Watch later", box = 44.dp, under = if (acts.saved) "Saved" else "Save") {
             if (!requireLogin()) return@ActionIcon
-            scope.launch { toast(ctx, if (Repository.addToWatchLater(id)) "Saved to Watch later" else "Couldn't save") }
+            val t = !acts.saved; acts.saved = t; com.dew.ytclone.ui.components.Haptics.confirm(hv)
+            scope.launch {
+                val ok = if (t) Repository.addToWatchLater(id) else Repository.removeFromWatchLater(id)
+                if (!ok) acts.saved = !t
+                toast(ctx, if (!ok) "Couldn't update" else if (t) "Saved to Watch later" else "Removed from Watch later")
+            }
         }
-        ActionIcon(Icons.Rounded.MoreHoriz, "More", box = 40.dp) { more = true }
+        ActionIcon(Icons.Rounded.MoreHoriz, "More", box = 44.dp, under = "More") { more = true }
         }
     }
 
@@ -188,8 +199,18 @@ fun ChannelActionsRow(video: VideoItem, d: StreamDetails?, acts: WatchActions, o
 private val ShareIcon: ImageVector get() = Icons.Rounded.Reply
 
 @Composable
-internal fun ActionIcon(icon: ImageVector, desc: String, label: String? = null, box: androidx.compose.ui.unit.Dp = 46.dp, onClick: () -> Unit) {
+internal fun ActionIcon(icon: ImageVector, desc: String, label: String? = null, box: androidx.compose.ui.unit.Dp = 46.dp, under: String? = null, onClick: () -> Unit) {
     val mirror = icon == Icons.Rounded.Reply
+    if (under != null) {
+        // icon with its count / name underneath (like, dislike, save …)
+        Column(Modifier.widthIn(min = box).clip(RoundedCornerShape(12.dp)).pressable(0.85f, onClick = onClick).padding(horizontal = 4.dp, vertical = 2.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(icon, desc, tint = YT.Text, modifier = Modifier.size(23.dp).then(if (mirror) Modifier.graphicsMirror() else Modifier))
+            Spacer(Modifier.height(2.dp))
+            Text(under, color = YT.Text, fontSize = 11.sp, maxLines = 1)
+        }
+        return
+    }
     if (label != null) {
         Row(Modifier.height(46.dp).clip(RoundedCornerShape(50)).clickable(onClick = onClick).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
@@ -334,12 +355,26 @@ private fun DetailRow(icon: ImageVector, label: String, value: String) {
 }
 
 private val urlRegex = Regex("https?://\\S+")
+private val timeRegex = Regex("(?<![\\d:])(?:\\d{1,2}:)?\\d{1,2}:\\d{2}(?![\\d:])")
 
-private fun linkify(text: String) = buildAnnotatedString {
+/** "1:02:03" -> ms */
+private fun stampMs(t: String): Long = t.split(':').fold(0L) { acc, p -> acc * 60 + (p.toLongOrNull() ?: 0) } * 1000
+
+/** Blue links: URLs open in the browser, timestamps (0:45, 1:02:03) seek the video. */
+internal fun linkify(text: String) = buildAnnotatedString {
+    val style = androidx.compose.ui.text.TextLinkStyles(SpanStyle(color = YT.Blue))
+    val marks = (urlRegex.findAll(text).map { it to true } + timeRegex.findAll(text).map { it to false })
+        .sortedBy { it.first.range.first }
     var last = 0
-    urlRegex.findAll(text).forEach { m ->
+    for ((m, isUrl) in marks) {
+        if (m.range.first < last) continue
         append(text.substring(last, m.range.first))
-        withStyle(SpanStyle(color = YT.Blue)) { append(m.value) }
+        val link = if (isUrl) androidx.compose.ui.text.LinkAnnotation.Url(m.value, style)
+            else androidx.compose.ui.text.LinkAnnotation.Clickable("t" + m.value, style) {
+                val ms = stampMs(m.value)
+                if (ms <= PlayerController.duration.value.coerceAtLeast(ms)) { PlayerController.seekTo(ms); PlayerController.play() }
+            }
+        withLink(link) { append(m.value) }
         last = m.range.last + 1
     }
     append(text.substring(last))
@@ -476,9 +511,9 @@ private fun CommentRow(videoId: String, c: CommentItem, small: Boolean = false) 
             Text(
                 buildAnnotatedString {
                     if (!expanded && long) {
-                        append(c.text.take(150).trimEnd() + "… ")
+                        append(linkify(c.text.take(150).trimEnd() + "… "))
                         withStyle(SpanStyle(color = YT.TextSecondary)) { append("Read more") }
-                    } else append(c.text)
+                    } else append(linkify(c.text))
                 },
                 fontSize = 15.sp, color = YT.Text, lineHeight = 21.sp,
                 modifier = Modifier.clickable(enabled = long) { expanded = !expanded }

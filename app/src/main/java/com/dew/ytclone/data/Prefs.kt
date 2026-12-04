@@ -15,7 +15,8 @@ object Prefs {
 
     /** Gemini API key for "Ask about this video" (stored only on this phone). */
     var geminiKey: String
-        get() = sp.getString("gemini_key", "") ?: ""
+        // own key if saved, else the default key built into the app (CI secret)
+        get() = sp.getString("gemini_key", "")?.ifBlank { null } ?: com.dew.ytclone.BuildConfig.GEMINI_KEY
         set(v) { sp.edit().putString("gemini_key", v.trim()).apply() }
 
     var autoplay: Boolean

@@ -20,6 +20,9 @@ android {
         versionCode = vCode
         versionName = "1.0.$vCode"
         buildConfigField("String", "GITHUB_REPO", "\"dewgames95-ship-it/Youtubealternative\"")
+        // default Gemini key from the CI secret GEMINI_API_KEY (never committed); empty for local builds
+        val geminiKey = (System.getenv("GEMINI_API_KEY") ?: "").trim().replace("\"", "")
+        buildConfigField("String", "GEMINI_KEY", "\"$geminiKey\"")
     }
 
     signingConfigs {

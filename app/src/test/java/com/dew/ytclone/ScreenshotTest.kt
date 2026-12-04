@@ -52,5 +52,7 @@ class ScreenshotTest {
         shot("06_settings", 3)
         rule.runOnUiThread { com.dew.ytclone.player.Watch.open(com.dew.ytclone.data.model.VideoItem(id = "jNQXAC9IVRw", title = "")) }
         shot("07_watch", 20)
+        rule.runOnUiThread { com.dew.ytclone.player.Watch.minimize(); nav.shorts() }
+        shot("08_shorts", 15)
     }
 }

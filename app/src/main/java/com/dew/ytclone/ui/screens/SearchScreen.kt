@@ -196,11 +196,12 @@ fun SearchScreen(initialQuery: String?) {
             LazyColumn(Modifier.fillMaxSize().imePadding()) {
                 items(list, key = { (if (it.second) "r:" else "s:") + it.first }) { (s, isRecent) ->
                     val thumb = if (isRecent) remember(s) { RecentSearches.thumb(ctx, s) } else null
+                    val hapticView = androidx.compose.ui.platform.LocalView.current
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 56.dp).animateItem()
                             .combinedClickable(
                                 onClick = { submit(s) },
-                                onLongClick = if (isRecent) ({ confirmRemove = s }) else null,
+                                onLongClick = if (isRecent) ({ com.dew.ytclone.ui.components.Haptics.long(hapticView); confirmRemove = s }) else null,
                             ).padding(start = 18.dp, top = 6.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

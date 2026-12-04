@@ -49,9 +49,79 @@ import org.json.JSONObject
  * stored only on the phone); without a key, questions open in the Gemini app on the user's own account.
  */
 object Gemini {
-    private val models = listOf("gemini-flash-latest", "gemini-2.5-flash")
+    /** Answer + the model that produced it. */
+    data class Answer(val text: String, val model: String)
 
-    suspend fun ask(key: String, videoId: String, d: StreamDetails?, history: List<Pair<String, String>>, question: String): String =
+    private val sp by lazy { com.dew.ytclone.App.instance.getSharedPreferences("gemini", android.content.Context.MODE_PRIVATE) }
+    private const val BASE = "https://generativelanguage.googleapis.com/v1beta"
+    private val fallbackModels = listOf("gemini-flash-latest", "gemini-flash-lite-latest", "gemini-pro-latest")
+
+    /** Quota day = Google's reset day (midnight Pacific time). */
+    private fun today(): String = java.time.LocalDate.now(java.time.ZoneId.of("America/Los_Angeles")).toString()
+
+    /** Local time when the daily quota resets, e.g. "1:30 PM". */
+    fun resetTime(): String {
+        val pt = java.time.ZoneId.of("America/Los_Angeles")
+        val next = java.time.LocalDate.now(pt).plusDays(1).atStartOfDay(pt).withZoneSameInstant(java.time.ZoneId.systemDefault())
+        return next.format(java.time.format.DateTimeFormatter.ofPattern("h:mm a"))
+    }
+
+    /** Approx. free-tier requests/day (Google changes these; exact numbers: aistudio.google.com/rate-limit). */
+    fun dailyAllowance(model: String): Int = when {
+        "flash-lite" in model -> 1000
+        "flash" in model -> 250
+        "pro" in model -> 100
+        else -> 200
+    }
+    fun leftToday(model: String): Int = (dailyAllowance(model) - usedToday(model)).coerceAtLeast(0)
+
+    /** requests this app sent today with [model] */
+    fun usedToday(model: String): Int = sp.getInt("used:${today()}:$model", 0)
+    fun usedTodayTotal(): Int = sp.all.filterKeys { it.startsWith("used:${today()}:") }.values.sumOf { (it as? Int) ?: 0 }
+    private fun countUse(model: String) { sp.edit().putInt("used:${today()}:$model", usedToday(model) + 1).apply() }
+
+    /** model status: "ok", "busy" (try later), "limit" (daily quota used up), "gone" */
+    fun status(model: String): String {
+        val now = System.currentTimeMillis()
+        return when {
+            sp.getString("limit:$model", null) == today() -> "limit"
+            sp.getLong("busy:$model", 0) > now -> "busy"
+            sp.getLong("gone:$model", 0) > now -> "gone"
+            else -> "ok"
+        }
+    }
+
+    /** Best text models first: newest Pro, then Flash, then Flash-Lite (refreshed from Google once a day). */
+    suspend fun models(key: String): List<String> = withContext(Dispatchers.IO) {
+        val cached = sp.getString("models", null)
+        if (cached != null && System.currentTimeMillis() - sp.getLong("modelsAt", 0) < 24 * 3600_000L)
+            return@withContext cached.split(',').filter { it.isNotBlank() }
+        val names = runCatching {
+            val req = Request.Builder().url("$BASE/models?pageSize=300").header("x-goog-api-key", key).build()
+            val j = JSONObject(Http.client.newCall(req).execute().use { it.body?.string().orEmpty() })
+            val arr = j.getJSONArray("models")
+            (0 until arr.length()).map { arr.getJSONObject(it) }.filter { m ->
+                val methods = m.optJSONArray("supportedGenerationMethods")
+                methods != null && (0 until methods.length()).any { methods.getString(it) == "generateContent" }
+            }.map { it.getString("name").removePrefix("models/") }
+        }.getOrDefault(emptyList())
+        val rx = Regex("""^gemini-(\d+(?:\.\d+)?)-(pro|flash|flash-lite)(-preview)?$""")
+        fun tier(t: String) = when (t) { "pro" -> 0; "flash" -> 1; else -> 2 }
+        val numbered = names.mapNotNull { n -> rx.find(n)?.let { m -> Triple(n, m.groupValues[1].toDouble(), m.groupValues[2] to m.groupValues[3].isNotEmpty()) } }
+            .sortedWith(compareBy<Triple<String, Double, Pair<String, Boolean>>>({ tier(it.third.first) }, { -it.second }, { if (it.third.second) 1 else 0 }))
+            .map { it.first }
+        // per tier: two newest numbered models, then the "-latest" alias
+        val ordered = buildList {
+            listOf("pro", "flash", "flash-lite").forEach { t ->
+                addAll(numbered.filter { rx.find(it)?.groupValues?.get(2) == t }.take(2))
+                val alias = "gemini-$t-latest"; if (alias in names || names.isEmpty()) add(alias)
+            }
+        }.distinct().ifEmpty { fallbackModels }
+        sp.edit().putString("models", ordered.joinToString(",")).putLong("modelsAt", System.currentTimeMillis()).apply()
+        ordered
+    }
+
+    suspend fun ask(key: String, videoId: String, d: StreamDetails?, history: List<Pair<String, String>>, question: String): Answer =
         withContext(Dispatchers.IO) {
             // transcript (cheap) when captions exist, else let Gemini watch the YouTube video itself
             val tr = runCatching {
@@ -75,20 +145,43 @@ object Gemini {
             }
             contents.put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", question))))
             val body = JSONObject().put("contents", contents).toString()
-            var lastErr = "No answer"
-            for (m in models) {
-                val req = Request.Builder()
-                    .url("https://generativelanguage.googleapis.com/v1beta/models/$m:generateContent")
-                    .header("x-goog-api-key", key)
+            val client = Http.client.newBuilder().readTimeout(120, java.util.concurrent.TimeUnit.SECONDS).build()
+
+            val all = models(key)
+            // usable models first; if everything is marked, still try them (marks can be stale)
+            val order = all.filter { status(it) == "ok" } + all.filter { status(it) == "busy" }
+            var lastErr = "All models are busy or out of quota today. Try again after ${resetTime()}."
+            for (m in order.take(8)) {
+                val req = Request.Builder().url("$BASE/models/$m:generateContent").header("x-goog-api-key", key)
                     .post(body.toRequestBody("application/json".toMediaType())).build()
-                val (code, text) = Http.client.newBuilder().readTimeout(120, java.util.concurrent.TimeUnit.SECONDS).build()
-                    .newCall(req).execute().use { it.code to it.body?.string().orEmpty() }
-                if (code == 404) { lastErr = "Model $m not found"; continue }
+                val (code, text) = runCatching { client.newCall(req).execute().use { it.code to it.body?.string().orEmpty() } }
+                    .getOrElse { lastErr = "Network error: ${it.message}"; continue }
                 val j = runCatching { JSONObject(text) }.getOrNull()
-                if (code != 200) error(j?.optJSONObject("error")?.optString("message") ?: "Error $code")
-                val parts = j?.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
-                return@withContext (0 until (parts?.length() ?: 0)).joinToString("") { parts!!.getJSONObject(it).optString("text") }
-                    .ifBlank { "No answer" }
+                val err = j?.optJSONObject("error")
+                when {
+                    code == 200 -> {
+                        countUse(m)
+                        val parts = j?.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
+                        val ans = (0 until (parts?.length() ?: 0)).joinToString("") { parts!!.getJSONObject(it).optString("text") }
+                        if (ans.isNotBlank()) return@withContext Answer(ans, m)
+                        lastErr = "Empty answer from $m"
+                    }
+                    code == 429 -> {
+                        // per-day quota gone -> skip this model until the reset; per-minute -> skip for a minute
+                        val daily = text.contains("PerDay")
+                        if (daily) sp.edit().putString("limit:$m", today()).apply()
+                        else sp.edit().putLong("busy:$m", System.currentTimeMillis() + 60_000).apply()
+                        lastErr = "Quota reached on $m"
+                    }
+                    code == 503 || code == 500 || code == 502 -> {
+                        sp.edit().putLong("busy:$m", System.currentTimeMillis() + 120_000).apply(); lastErr = "$m is busy"
+                    }
+                    code == 404 || code == 400 && text.contains("not supported", true) -> {
+                        sp.edit().putLong("gone:$m", System.currentTimeMillis() + 7 * 24 * 3600_000L).remove("modelsAt").apply(); lastErr = "$m unavailable"
+                    }
+                    code == 401 || code == 403 -> error("API key rejected (${err?.optString("message")?.take(120)})")
+                    else -> lastErr = err?.optString("message")?.take(160) ?: "Error $code"
+                }
             }
             error(lastErr)
         }
@@ -119,7 +212,8 @@ fun AskPanel(videoId: String, d: StreamDetails?, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     var key by remember { mutableStateOf(Prefs.geminiKey) }
     var keyInput by remember { mutableStateOf("") }
-    val chat = remember(videoId) { mutableStateListOf<Pair<String, String?>>() } // question to answer (null = loading)
+    // question, answer (null = loading), model that answered (null = error)
+    val chat = remember(videoId) { mutableStateListOf<Triple<String, String?, String?>>() }
     var input by remember { mutableStateOf("") }
     val list = rememberLazyListState()
 
@@ -127,12 +221,12 @@ fun AskPanel(videoId: String, d: StreamDetails?, onClose: () -> Unit) {
         if (q.isBlank()) return
         if (key.isBlank()) { Gemini.openApp(ctx, videoId, q); return }
         input = ""
-        val history = chat.mapNotNull { (a, b) -> b?.let { a to it } }
-        chat.add(q to null)
+        val history = chat.mapNotNull { (a, b, m) -> if (b != null && m != null) a to b else null }
+        chat.add(Triple(q, null, null))
         val idx = chat.lastIndex
         scope.launch {
-            val ans = runCatching { Gemini.ask(key, videoId, d, history, q) }.getOrElse { "⚠️ " + (it.message ?: "Error") }
-            if (idx < chat.size) chat[idx] = q to ans
+            val r = runCatching { Gemini.ask(key, videoId, d, history, q) }
+            if (idx < chat.size) chat[idx] = r.fold({ Triple(q, it.text, it.model) }, { Triple(q, "⚠️ " + (it.message ?: "Error"), null) })
             list.animateScrollToItem(chat.size + 1)
         }
     }
@@ -143,13 +237,21 @@ fun AskPanel(videoId: String, d: StreamDetails?, onClose: () -> Unit) {
         LazyColumn(Modifier.weight(1f), state = list, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (chat.isEmpty()) items(suggestions) { (icon, text) -> Suggestion(icon, text) { send(text) } }
             items(chat.size) { i ->
-                val (q, a) = chat[i]
+                val (q, a, model) = chat[i]
                 Column(Modifier.fillMaxWidth()) {
                     Text(q, fontSize = 15.sp, color = YT.Text, modifier = Modifier.align(Alignment.End)
                         .clip(RoundedCornerShape(18.dp)).background(Color(0xFF303030)).padding(horizontal = 14.dp, vertical = 10.dp))
                     Spacer(Modifier.height(10.dp))
                     if (a == null) Text("Thinking…", fontSize = 15.sp, color = YT.TextSecondary)
-                    else Text(a.replace("**", ""), fontSize = 15.sp, color = YT.Text, lineHeight = 22.sp)
+                    else {
+                        Text(a.replace("**", ""), fontSize = 15.sp, color = YT.Text, lineHeight = 22.sp)
+                        if (model != null) {
+                            Spacer(Modifier.height(8.dp))
+                            Text("✦ $model · ${Gemini.leftToday(model)} of ~${Gemini.dailyAllowance(model)} requests left today · resets ${Gemini.resetTime()}",
+                                fontSize = 12.sp, color = YT.TextSecondary, lineHeight = 16.sp,
+                                modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFF1F1F1F)).padding(horizontal = 10.dp, vertical = 5.dp))
+                        }
+                    }
                 }
             }
             if (key.isBlank()) item {
@@ -179,7 +281,8 @@ fun AskPanel(videoId: String, d: StreamDetails?, onClose: () -> Unit) {
                 }
             }
         }
-        Text("AI can make mistakes, so double-check it.", fontSize = 13.sp, color = YT.TextSecondary,
+        Text(if (key.isBlank()) "AI can make mistakes, so double-check it."
+            else "Auto model · ${Gemini.usedTodayTotal()} sent today · AI can make mistakes", fontSize = 13.sp, color = YT.TextSecondary,
             modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 6.dp))
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             TextField(

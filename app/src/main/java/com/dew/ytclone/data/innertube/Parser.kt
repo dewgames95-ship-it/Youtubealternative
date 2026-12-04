@@ -262,7 +262,8 @@ class Parser {
                                 time = text(r.opt("sentTimeText")),
                                 avatar = thumb(r.opt("thumbnail")),
                                 thumbnail = thumb(r.opt("videoThumbnail")),
-                                videoId = findObject(r.optJSONObject("navigationEndpoint"), "watchEndpoint")?.optString("videoId"),
+                                videoId = (findObject(r, "watchEndpoint") ?: findObject(r, "reelWatchEndpoint"))?.optString("videoId")?.ifBlank { null }
+                                    ?: Regex("""/vi(?:_webp)?/([A-Za-z0-9_-]{11})/""").find(r.toString().replace("\\/", "/"))?.groupValues?.get(1),
                                 unread = !r.optBoolean("read", true),
                             )
                             return

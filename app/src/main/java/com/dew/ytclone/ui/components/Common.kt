@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Sensors
@@ -160,9 +161,15 @@ fun VideoCard(v: VideoItem, onMore: (() -> Unit)? = null) {
                 scope.launch { if (!(if (t) Repository.like(v.id) else Repository.removeLike(v.id))) liked = !t }
             }
             CardAction(Icons.AutoMirrored.Outlined.Chat, "Comments") { nav.video(v, thumb[0]) }
-            CardAction(Icons.Outlined.BookmarkBorder, "Save") {
+            var saved by remember(v.id) { mutableStateOf(false) }
+            CardAction(if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder, "Save") {
                 if (!com.dew.ytclone.data.auth.AuthStore.loggedIn.value) { toast("Sign in to save videos"); return@CardAction }
-                scope.launch { toast(if (Repository.addToWatchLater(v.id)) "Saved to Watch later" else "Couldn't save") }
+                val t = !saved; saved = t; Haptics.confirm(view)
+                scope.launch {
+                    val ok = if (t) Repository.addToWatchLater(v.id) else Repository.removeFromWatchLater(v.id)
+                    if (!ok) saved = !t
+                    toast(if (!ok) "Couldn't update" else if (t) "Saved to Watch later" else "Removed from Watch later")
+                }
             }
             MoreButton(v, onMore)
         }
@@ -173,7 +180,7 @@ private val CardBase = Color(0xFF212121)
 
 @Composable
 private fun CardAction(icon: androidx.compose.ui.graphics.vector.ImageVector, desc: String, onClick: () -> Unit) {
-    Box(Modifier.size(42.dp).clip(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(42.dp).clip(CircleShape).pressable(0.8f, onClick = onClick), contentAlignment = Alignment.Center) {
         Icon(icon, desc, tint = YT.Text, modifier = Modifier.size(24.dp))
     }
 }

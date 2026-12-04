@@ -54,6 +54,8 @@ jobs:
       - name: Build release APK
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          # optional: default Gemini key baked into the APK (kept out of the public repo)
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease -PversionCode=${{ steps.ver.outputs.code }} --no-daemon --stacktrace

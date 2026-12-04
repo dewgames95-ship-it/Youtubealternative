@@ -124,6 +124,7 @@ object Repository {
     suspend fun subscribe(channelId: String) = runCatching { InnerTube.subscribe(channelId) }.isSuccess
     suspend fun unsubscribe(channelId: String) = runCatching { InnerTube.unsubscribe(channelId) }.isSuccess
     suspend fun addToWatchLater(id: String) = runCatching { InnerTube.addToWatchLater(id) }.isSuccess
+    suspend fun removeFromWatchLater(id: String) = runCatching { InnerTube.removeFromWatchLater(id) }.isSuccess
 
     /** Like / subscribe state of a video for the signed-in user. */
     suspend fun watchState(videoId: String): Pair<Boolean, Boolean> = runCatching {

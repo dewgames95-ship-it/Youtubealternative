@@ -100,7 +100,7 @@ fun NotificationsScreen() {
 private fun NotificationRow(n: NotificationItem) {
     val nav = LocalNavigator.current
     Row(
-        Modifier.fillMaxWidth().clickable(enabled = n.videoId != null) { n.videoId?.let { nav.videoId(it) } }
+        Modifier.fillMaxWidth().clickable(enabled = n.videoId != null) { n.videoId?.let { id -> nav.video(com.dew.ytclone.data.model.VideoItem(id = id, title = n.text.substringAfter(": ", n.text), thumbnail = n.thumbnail ?: "https://i.ytimg.com/vi/$id/hqdefault.jpg")) } }
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

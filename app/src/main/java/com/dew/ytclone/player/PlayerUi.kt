@@ -51,6 +51,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -668,28 +669,28 @@ fun PlayerSettingsSheet(onDismiss: () -> Unit) {
                 }
             }
             3 -> {
-                SheetTitle("Playback speed") { page = 0 }
-                Text(speedLabel(speed).replace("x", "") .let { if (it.contains('.')) it else "$it.0" } + "x",
-                    fontSize = 26.sp, fontWeight = FontWeight.Bold, color = YT.Text,
-                    modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 6.dp, bottom = 6.dp))
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CircleBtnSmall(Icons.Rounded.Remove) { PlayerController.setSpeed((((speed - 0.05f) * 20).roundToInt() / 20f).coerceAtLeast(0.25f)) }
-                    Slider(
-                        value = speed, onValueChange = { PlayerController.setSpeed((it * 20).roundToInt() / 20f) },
-                        valueRange = 0.25f..4f, modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-                        colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.White, inactiveTrackColor = Color(0xFF5F5F5F)),
-                    )
-                    CircleBtnSmall(Icons.Rounded.Add) { PlayerController.setSpeed((((speed + 0.05f) * 20).roundToInt() / 20f).coerceAtMost(4f)) }
+                // real app: big "1.00x", round −/+ , thin slider, preset pills with "Normal" under 1.0
+                val view = androidx.compose.ui.platform.LocalView.current
+                fun set(v: Float) { val n = ((v * 20).roundToInt() / 20f).coerceIn(0.25f, 4f); if (n != speed) com.dew.ytclone.ui.components.Haptics.tick(view); PlayerController.setSpeed(n) }
+                Text("%.2fx".format(speed), fontSize = 30.sp, fontWeight = FontWeight.Bold, color = YT.Text,
+                    modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 10.dp, bottom = 14.dp))
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CircleBtnSmall(Icons.Rounded.Remove) { set(speed - 0.05f) }
+                    ThinSlider(speed, 0.25f..4f, Modifier.weight(1f).padding(horizontal = 14.dp)) { set(it) }
+                    CircleBtnSmall(Icons.Rounded.Add) { set(speed + 0.05f) }
                 }
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     speedPresets.forEach { s ->
                         val sel = kotlin.math.abs(s - speed) < 0.01f
-                        Box(
-                            Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(50))
-                                .background(if (sel) Color(0xFFF1F1F1) else Color(0xFF3A3A3A))
-                                .clickable { PlayerController.setSpeed(s) },
-                            contentAlignment = Alignment.Center
-                        ) { Text(if (s % 1f == 0f) "%.1f".format(s) else speedLabel(s).dropLast(1), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = if (sel) YT.Bg else YT.Text) }
+                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(
+                                Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(50))
+                                    .background(if (sel) Color(0xFF5A5A5A) else Color(0xFF333333))
+                                    .clickable { set(s) },
+                                contentAlignment = Alignment.Center
+                            ) { Text(if (s % 1f == 0f) "%.1f".format(s) else speedLabel(s).dropLast(1), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = YT.Text) }
+                            if (s == 1f) Text("Normal", fontSize = 12.sp, color = YT.TextSecondary, modifier = Modifier.padding(top = 6.dp))
+                        }
                     }
                 }
             }
@@ -709,9 +710,26 @@ fun PlayerSettingsSheet(onDismiss: () -> Unit) {
 }
 
 @Composable
+private fun ThinSlider(value: Float, range: ClosedFloatingPointRange<Float>, modifier: Modifier, onChange: (Float) -> Unit) {
+    var w by remember { mutableIntStateOf(1) }
+    val f = ((value - range.start) / (range.endInclusive - range.start)).coerceIn(0f, 1f)
+    fun at(x: Float) = range.start + (x / w).coerceIn(0f, 1f) * (range.endInclusive - range.start)
+    BoxWithConstraints(
+        modifier.height(36.dp).onSizeChanged { w = it.width.coerceAtLeast(1) }
+            .pointerInput(range) { detectTapGestures { onChange(at(it.x)) } }
+            .pointerInput(range) { detectHorizontalDragGestures { ch, _ -> onChange(at(ch.position.x)) } },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(Modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(Color(0xFF5F5F5F)))
+        Box(Modifier.fillMaxWidth(f).height(3.dp).clip(CircleShape).background(Color.White))
+        Box(Modifier.offset(x = maxWidth * f - 10.dp).size(20.dp).clip(CircleShape).background(Color.White))
+    }
+}
+
+@Composable
 private fun CircleBtnSmall(icon: ImageVector, onClick: () -> Unit) {
-    Box(Modifier.size(40.dp).clip(CircleShape).background(Color(0xFF3A3A3A)).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        Icon(icon, null, tint = YT.Text, modifier = Modifier.size(22.dp))
+    Box(Modifier.size(52.dp).clip(CircleShape).background(Color(0xFF3A3A3A)).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, null, tint = YT.Text, modifier = Modifier.size(28.dp))
     }
 }
 
