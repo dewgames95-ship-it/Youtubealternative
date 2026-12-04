@@ -168,8 +168,8 @@ private fun ExpandedPage(video: VideoItem, expanded: Boolean) {
 
             if (fillPlayer) {
                 Box(Modifier.fillMaxSize().background(Color.Black)) {
-                    val zoom by PlayerUiState.zoom.collectAsState()
-                    VideoSurface(Modifier.fillMaxSize(), if (zoom) androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM else androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT)
+                    val zoom by PlayerUiState.zoomScale.collectAsState()
+                    VideoSurface(Modifier.fillMaxSize(), scale = zoom)
                     controls()
                 }
             } else {

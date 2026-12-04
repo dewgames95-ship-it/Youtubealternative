@@ -40,11 +40,24 @@ object PlayerController {
             )
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
+            // start fast (1s buffered) but keep a big buffer ahead so the video doesn't stop
+            .setLoadControl(
+                androidx.media3.exoplayer.DefaultLoadControl.Builder()
+                    .setBufferDurationsMs(20_000, 90_000, 1_000, 2_500)
+                    .setPrioritizeTimeOverSizeThresholds(true)
+                    .setBackBuffer(20_000, true)
+                    .build()
+            )
             .build().also { p ->
                 p.addListener(listener)
                 p.playbackParameters = PlaybackParameters(1f)
-                scope.launch { // lightweight position ticker
-                    while (true) { tick(); delay(250) }
+                scope.launch { // lightweight position ticker (+ SponsorBlock skip, resume save)
+                    var n = 0
+                    while (true) {
+                        tick(); skipSponsors()
+                        if (++n % 20 == 0 && p.isPlaying) _currentId.value?.let { ResumeStore.put(it, p.currentPosition, _duration.value) }
+                        delay(250)
+                    }
                 }
             }
     }
@@ -71,7 +84,13 @@ object PlayerController {
     private var fixedHeight = com.dew.ytclone.data.Prefs.defaultQuality.toIntOrNull() ?: 1080
     private fun modeFromPrefs(): String = com.dew.ytclone.data.Prefs.defaultQuality.let { if (it.toIntOrNull() != null) "fixed" else it }
     private fun wantedHeight(): Int = when (_qualityMode.value) {
-        "auto" -> 1080; "saver" -> 360; "fixed" -> fixedHeight; else -> Int.MAX_VALUE
+        "auto" -> 1080; "saver" -> 360; "fixed" -> fixedHeight
+        else -> {
+            val dm = App.instance.resources.displayMetrics
+            val short = minOf(dm.widthPixels, dm.heightPixels)
+            val q = _qualities.value
+            q.filter { it <= short * 1.15f }.maxOrNull() ?: q.minOrNull() ?: Int.MAX_VALUE
+        }
     }
     /** audio tracks of the current video: id -> display name ("English original", "Hindi") */
     private val _audioTracks = MutableStateFlow<List<Pair<String, String>>>(emptyList())
@@ -96,6 +115,23 @@ object PlayerController {
     val currentId: StateFlow<String?> = _currentId
 
     private var job: Job? = null
+    private var prepJob: Job? = null
+    /** SponsorBlock segments of the current video + one-shot message ("Skipped sponsor") */
+    private var sponsors: List<SponsorBlock.Segment> = emptyList()
+    private val skipped = HashSet<Long>()
+    val message = MutableStateFlow<String?>(null)
+    /** Return YouTube Dislike count */
+    private val _dislikes = MutableStateFlow<Long?>(null)
+    val dislikes: StateFlow<Long?> = _dislikes
+
+    private fun skipSponsors() {
+        if (sponsors.isEmpty() || !player.isPlaying) return
+        val pos = player.currentPosition
+        val seg = sponsors.firstOrNull { pos >= it.startMs && pos < it.endMs - 500 } ?: return
+        if (!skipped.add(seg.startMs)) return
+        player.seekTo(seg.endMs)
+        message.value = "Skipped ${SponsorBlock.label(seg.category)}"
+    }
     private var fallbackStep = 0   // 0 = video+audio merged, 1 = muxed, 2 = hls / audio only
 
     private val listener = object : Player.Listener {
@@ -103,6 +139,11 @@ object PlayerController {
         override fun onPlaybackStateChanged(state: Int) {
             _buffering.value = state == Player.STATE_BUFFERING
             tick()
+            if (state == Player.STATE_ENDED) {
+                _currentId.value?.let { ResumeStore.put(it, 0, 0) }
+                // autoplay the next video like the YouTube app
+                if (com.dew.ytclone.data.Prefs.autoplay && _details.value?.isLive != true) scope.launch { delay(600); Watch.next() }
+            }
         }
         override fun onPlayerError(error: PlaybackException) {
             val d = _details.value
@@ -132,8 +173,12 @@ object PlayerController {
     /** Load [video] and start playing. Reloading the same video keeps the current playback. */
     fun load(video: VideoItem) {
         if (_currentId.value == video.id && (_details.value != null || _loading.value) && _error.value == null) return
-        job?.cancel()
+        job?.cancel(); prepJob?.cancel()
+        _currentId.value?.let { if (player.duration > 0) ResumeStore.put(it, player.currentPosition, player.duration) }
         _currentId.value = video.id
+        sponsors = emptyList(); skipped.clear(); _dislikes.value = null
+        scope.launch { sponsors = SponsorBlock.segments(video.id) }
+        scope.launch { _dislikes.value = Dislikes.count(video.id) }
         _details.value = null; _error.value = null; _loading.value = true
         _position.value = 0; _duration.value = 0; _buffered.value = 0
         fallbackStep = 0
@@ -152,10 +197,14 @@ object PlayerController {
                     _audioTrack.value = d.audioStreams.firstOrNull { it.isOriginalAudio && it.audioTrackId != null }?.audioTrackId
                     _captions.value = d.subtitles
                     _caption.value = null; _cues.value = emptyList()
-                    runCatching { prepare(d, 0, autoPlay = true) }
+                    val resume = ResumeStore.get(video.id).takeIf { !d.isLive && it < d.durationSec * 1000 - 20_000 } ?: 0L
+                    runCatching { prepare(d, resume, autoPlay = true) }
                         .onFailure { _error.value = it.message ?: "Playback error" }
                     _loading.value = false
                     ensureService()
+                    // warm up the next video so "next" / autoplay starts instantly
+                    d.related.firstNotNullOfOrNull { (it as? com.dew.ytclone.data.model.FeedItem.Video)?.video?.takeIf { v -> !v.isShort } }
+                        ?.let { nxt -> launch { delay(4000); Repository.prefetch(nxt.id) } }
                 }
                 .onFailure { if (it !is CancellationException) { _error.value = it.message ?: it.javaClass.simpleName; _loading.value = false } }
         }
@@ -210,9 +259,26 @@ object PlayerController {
      * Builds a MediaSource for [d]. [startStep]: 0 = video-only + audio merged (or HLS when live),
      * 1 = muxed stream, 2 = HLS / audio only.
      */
-    fun buildSource(d: StreamDetails, wanted: Int, startStep: Int = 0): Built? {
+    fun buildSource(d: StreamDetails, wanted: Int, startStep: Int = 0, dash: Boolean = false): Built? {
         val http = httpFactory()
         fun prog(url: String) = ProgressiveMediaSource.Factory(httpFactory(url))
+        /**
+         * Chunked DASH source built from the progressive stream (like NewPipe): the player fetches small byte
+         * ranges instead of one long download, which YouTube throttles -> much faster start and fewer stalls.
+         */
+        fun src(o: StreamOption): MediaSource {
+            if (dash && o.delivery == "PROGRESSIVE_HTTP") {
+                val ii = o.itagItem as? org.schabi.newpipe.extractor.services.youtube.ItagItem
+                if (ii != null) runCatching {
+                    val mpd = org.schabi.newpipe.extractor.services.youtube.dashmanifestcreators.YoutubeProgressiveDashManifestCreator
+                        .fromProgressiveStreamingUrl(o.url, ii, d.durationSec)
+                    val manifest = androidx.media3.exoplayer.dash.manifest.DashManifestParser()
+                        .parse(Uri.parse(o.url), java.io.ByteArrayInputStream(mpd.toByteArray()))
+                    return androidx.media3.exoplayer.dash.DashMediaSource.Factory(httpFactory(o.url)).createMediaSource(manifest, mediaItem(d, o.url))
+                }
+            }
+            return prog(o.url).createMediaSource(mediaItem(d, o.url))
+        }
         var step = startStep
         if (step == 0) {
             if (d.isLive && d.hlsUrl != null) {
@@ -221,12 +287,7 @@ object PlayerController {
             val v = pickVideo(d, wanted, videoOnly = true)
             val a = pickAudio(d)
             if (v != null && a != null) {
-                return Built(
-                    MergingMediaSource(
-                        prog(v.url).createMediaSource(mediaItem(d, v.url)),
-                        prog(a.url).createMediaSource(mediaItem(d, a.url)),
-                    ), 0, v.quality
-                )
+                return Built(MergingMediaSource(src(v), src(a)), 0, v.quality)
             }
             step = 1
         }
@@ -241,14 +302,22 @@ object PlayerController {
     }
 
     private fun prepare(d: StreamDetails, startMs: Long, autoPlay: Boolean) {
-        val b = buildSource(d, wantedHeight(), fallbackStep) ?: error("No playable stream found")
-        fallbackStep = b.step
-        if (b.height > 0) _quality.value = b.height
-        val p = player
-        if (d.isLive) p.setMediaSource(b.source) else p.setMediaSource(b.source, startMs)
-        p.prepare()
-        p.playWhenReady = autoPlay
-        _error.value = null
+        val wanted = wantedHeight()
+        val step = fallbackStep
+        prepJob?.cancel()
+        prepJob = scope.launch {
+            // manifests are built off the main thread
+            val b = withContext(Dispatchers.IO) { runCatching { buildSource(d, wanted, step, dash = true) }.getOrNull() }
+            if (b == null) { _error.value = "No playable stream found"; return@launch }
+            fallbackStep = b.step
+            if (b.height > 0) _quality.value = b.height
+            val p = player
+            if (d.isLive) p.setMediaSource(b.source) else p.setMediaSource(b.source, startMs)
+            p.prepare()
+            p.playWhenReady = autoPlay
+            p.setPlaybackSpeed(_speed.value)
+            _error.value = null
+        }
     }
 
     // ---- controls
@@ -290,7 +359,8 @@ object PlayerController {
 
     /** Stop playback and clear state (video closed). */
     fun stop() {
-        job?.cancel()
+        job?.cancel(); prepJob?.cancel()
+        _currentId.value?.let { if (player.duration > 0) ResumeStore.put(it, player.currentPosition, player.duration) }
         player.stop(); player.clearMediaItems()
         _currentId.value = null; _details.value = null; _error.value = null; _loading.value = false
         _caption.value = null; _cues.value = emptyList()

@@ -58,7 +58,7 @@ import kotlinx.coroutines.delay
 
 /** The video surface bound to the shared ExoPlayer (no controls). */
 @Composable
-fun VideoSurface(modifier: Modifier = Modifier, resizeMode: Int = AspectRatioFrameLayout.RESIZE_MODE_FIT) {
+fun VideoSurface(modifier: Modifier = Modifier, resizeMode: Int = AspectRatioFrameLayout.RESIZE_MODE_FIT, scale: Float = 1f) {
     AndroidView(
         modifier = modifier,
         factory = { ctx ->
@@ -72,6 +72,8 @@ fun VideoSurface(modifier: Modifier = Modifier, resizeMode: Int = AspectRatioFra
         },
         update = {
             it.resizeMode = resizeMode
+            // View scale (works with the SurfaceView, unlike a Compose graphicsLayer)
+            it.scaleX = scale; it.scaleY = scale
             if (it.player !== PlayerController.player) it.player = PlayerController.player
         },
         onRelease = { it.player = null },
@@ -82,7 +84,7 @@ fun VideoSurface(modifier: Modifier = Modifier, resizeMode: Int = AspectRatioFra
 fun Scrubber(
     position: Long, duration: Long, buffered: Long,
     onScrub: (Long?) -> Unit, onSeek: (Long) -> Unit,
-    modifier: Modifier = Modifier, thumb: Boolean = true,
+    modifier: Modifier = Modifier, thumb: Boolean = true, chapters: List<Long> = emptyList(),
 ) {
     var drag by remember { mutableStateOf<Float?>(null) }
     val frac = drag ?: if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
@@ -115,6 +117,10 @@ fun Scrubber(
             drawRect(Color(0x4DFFFFFF), Offset(0f, y), Size(size.width, h))
             drawRect(Color(0x80FFFFFF), Offset(0f, y), Size(size.width * bufFrac, h))
             drawRect(YT.Red, Offset(0f, y), Size(size.width * frac, h))
+            // chapter gaps like the YouTube seek bar
+            if (duration > 0) chapters.forEach { c ->
+                if (c > 0) drawRect(Color.Black, Offset(size.width * c / duration - 1.5f, y), Size(3f, h))
+            }
             if (thumb) {
                 val r = (if (drag != null) 10.dp else 7.dp).toPx()
                 drawCircle(YT.Red, r, Offset((size.width * frac).coerceIn(r, size.width - r), size.height / 2))
@@ -174,7 +180,9 @@ fun PlayerControls(
     val caption by PlayerController.caption.collectAsState()
     val cues by PlayerController.cues.collectAsState()
     val hasPrev by Watch.hasPrevious.collectAsState()
-    val zoom by PlayerUiState.zoom.collectAsState()
+    val chapters = details?.chapters.orEmpty()
+    val sbMsg by PlayerController.message.collectAsState()
+    var pinching by remember { mutableStateOf(false) }
 
     var visible by remember { mutableStateOf(true) }
     var tick by remember { mutableIntStateOf(0) }
@@ -197,7 +205,8 @@ fun PlayerControls(
     var hudValue by remember { mutableFloatStateOf(0f) }
     var hudTick by remember { mutableIntStateOf(0) }
     LaunchedEffect(hudTick) { if (hudTick > 0) { delay(700); hudKind = 0 } }
-    DisposableEffect(fullscreen) { onDispose { if (fullscreen) { resetBrightness(ctx); PlayerUiState.zoom.value = false } } }
+    DisposableEffect(fullscreen) { onDispose { if (fullscreen) { resetBrightness(ctx); PlayerUiState.zoomScale.value = 1f } } }
+    LaunchedEffect(sbMsg) { sbMsg?.let { toastMsg = it; PlayerController.message.value = null } }
     val ended = duration > 0 && position >= duration - 300 && !isPlaying && !buffering
     val live = details?.isLive == true
 
@@ -221,7 +230,7 @@ fun PlayerControls(
                     },
                     onPress = {
                         // hold anywhere = 2x speed while pressed
-                        val job = scope.launch { delay(450); fast = true; PlayerController.player.setPlaybackSpeed(2f) }
+                        val job = scope.launch { delay(450); if (!pinching) { fast = true; PlayerController.player.setPlaybackSpeed(2f) } }
                         tryAwaitRelease()
                         job.cancel()
                         if (fast) { fast = false; PlayerController.player.setPlaybackSpeed(PlayerController.speed.value) }
@@ -235,6 +244,7 @@ fun PlayerControls(
                         var kind = 0       // 1 brightness, 2 volume, 3 pinch
                         var value = 0f
                         var startDist = 0f
+                        var startScale = 1f
                         var total = Offset.Zero
                         while (true) {
                             val ev = awaitPointerEvent()
@@ -242,11 +252,11 @@ fun PlayerControls(
                             if (pressed.isEmpty()) break
                             if (pressed.size >= 2) {
                                 val d = (pressed[0].position - pressed[1].position).getDistance()
-                                if (kind != 3) { kind = 3; startDist = d; hudKind = 0 }
-                                else if (startDist > 0f) {
-                                    val r = d / startDist
-                                    if (r > 1.15f && !PlayerUiState.zoom.value) { PlayerUiState.zoom.value = true; toastMsg = "Zoomed to fill"; startDist = d }
-                                    if (r < 0.87f && PlayerUiState.zoom.value) { PlayerUiState.zoom.value = false; toastMsg = "Original"; startDist = d }
+                                if (kind != 3) {
+                                    kind = 3; startDist = d; startScale = PlayerUiState.zoomScale.value; hudKind = 0; pinching = true
+                                    if (fast) { fast = false; PlayerController.player.setPlaybackSpeed(PlayerController.speed.value) }
+                                } else if (startDist > 0f) {
+                                    PlayerUiState.zoomScale.value = (startScale * d / startDist).coerceIn(1f, 3f)
                                 }
                                 ev.changes.forEach { it.consume() }
                                 continue
@@ -266,6 +276,20 @@ fun PlayerControls(
                             }
                         }
                         if (kind == 1 || kind == 2) hudTick++
+                        if (kind == 3) {
+                            pinching = false
+                            // snap like the YouTube app: original or "zoomed to fill"
+                            val vs = PlayerController.player.videoSize
+                            val vAr = if (vs.width > 0 && vs.height > 0) vs.width * vs.pixelWidthHeightRatio / vs.height else 16f / 9f
+                            val bAr = size.width.toFloat() / size.height.coerceAtLeast(1)
+                            val fill = if (bAr > vAr) bAr / vAr else vAr / bAr
+                            val sc = PlayerUiState.zoomScale.value
+                            when {
+                                sc < 1.08f -> { PlayerUiState.zoomScale.value = 1f; toastMsg = "Original" }
+                                kotlin.math.abs(sc - fill) < 0.12f * fill -> { PlayerUiState.zoomScale.value = fill; toastMsg = "Zoomed to fill" }
+                                else -> toastMsg = "${(sc * 100).roundToInt()}%"
+                            }
+                        }
                     }
                 } else if (onDragDown != null) Modifier.pointerInput(Unit) {
                     detectVerticalDragGestures(
@@ -316,7 +340,7 @@ fun PlayerControls(
                         tick++
                     }
                     TopIcon(Icons.Outlined.Settings, "Settings", topIcon, onSettings)
-                    if (onClose != null && !fullscreen) TopIcon(Icons.Rounded.Close, "Close", topIcon, onClose)
+                    TopIcon(Icons.Rounded.Close, "Hide controls", topIcon) { visible = false }
                 }
                 // centre row
                 Row(
@@ -350,7 +374,26 @@ fun PlayerControls(
                                     .padding(horizontal = 10.dp, vertical = 5.dp)
                             )
                         }
+                        val ch = chapters.lastOrNull { it.first * 1000L <= (scrub ?: position) }
+                        if (ch != null && !live) {
+                            Spacer(Modifier.width(8.dp))
+                            Row(
+                                Modifier.weight(1f, fill = false).clip(RoundedCornerShape(50)).background(Color(0x66000000))
+                                    .clickable {
+                                        // jump to the next chapter
+                                        chapters.firstOrNull { it.first * 1000L > position + 1000 }?.let { PlayerController.seekTo(it.first * 1000L) }
+                                        tick++
+                                    }
+                                    .padding(start = 12.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(ch.second, color = Color.White, fontSize = if (fullscreen) 15.sp else 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false))
+                                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            }
+                        }
                         Spacer(Modifier.weight(1f))
+                        Spacer(Modifier.width(8.dp))
                         CircleBtn(
                             if (muted) Icons.AutoMirrored.Outlined.VolumeOff else Icons.AutoMirrored.Outlined.VolumeUp,
                             "Mute", if (fullscreen) 50.dp else 42.dp, if (fullscreen) 28.dp else 24.dp
@@ -364,7 +407,7 @@ fun PlayerControls(
                         )
                     }
                     if (!live) Scrubber(
-                        position, duration, buffered, onScrub = { scrub = it },
+                        position, duration, buffered, onScrub = { scrub = it }, chapters = chapters.map { it.first * 1000L },
                         onSeek = { PlayerController.seekTo(it); tick++ },
                         modifier = Modifier.fillMaxWidth().padding(horizontal = if (fullscreen) padH else 0.dp)
                             .offset(y = if (fullscreen) 0.dp else 12.dp)
@@ -531,7 +574,7 @@ fun PlayerSettingsSheet(onDismiss: () -> Unit) {
     FloatingSheet(onDismiss) {
         when (page) {
             0 -> {
-                MenuRow(Icons.Rounded.Tune, "Quality", modeLabel(mode) + q) { page = 1 }
+                MenuRow(Icons.Rounded.Tune, "Quality", if (quality <= 0) modeLabel(mode) else if (mode == "auto") "Auto (${quality}p)" else "${quality}p") { page = 1 }
                 MenuRow(Icons.Outlined.SlowMotionVideo, "Playback speed", speedLabel(speed)) { page = 3 }
                 MenuRow(Icons.Outlined.ClosedCaption, "Captions", if (captions.isEmpty()) "Unavailable" else caption?.name ?: "Off", chevron = captions.isNotEmpty()) {
                     if (captions.isNotEmpty()) page = 4

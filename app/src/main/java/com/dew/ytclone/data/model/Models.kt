@@ -89,6 +89,9 @@ data class StreamOption(
     val audioTrackId: String? = null,
     val audioTrackName: String? = null,   // "English (United States) original", "Hindi"
     val isOriginalAudio: Boolean = true,
+    /** NewPipe ItagItem (for building a chunked DASH manifest) and delivery method name */
+    val itagItem: java.io.Serializable? = null,
+    val delivery: String = "PROGRESSIVE_HTTP",
 ) {
     /** YouTube style quality number from the label ("1080p60" -> 1080), not raw pixel height. */
     val quality: Int get() = label.takeWhile { it.isDigit() }.toIntOrNull() ?: height
@@ -127,6 +130,8 @@ data class StreamDetails(
     val related: List<FeedItem>,
     val commentsCount: Long,
     val subtitles: List<SubtitleOption> = emptyList(),
+    /** chapters: start second -> title */
+    val chapters: List<Pair<Int, String>> = emptyList(),
 )
 
 data class ChannelDetails(

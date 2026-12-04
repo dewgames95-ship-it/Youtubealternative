@@ -4,6 +4,8 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -78,7 +80,9 @@ fun TitleBlock(video: VideoItem, d: StreamDetails?, onMore: () -> Unit) {
         )
         Spacer(Modifier.height(6.dp))
         val channel = d?.channelName?.ifBlank { null } ?: video.channelName
-        val likes = d?.likes?.takeIf { it >= 0 }?.let { "${Repository.compact(it)} likes" }
+        val dl by PlayerController.dislikes.collectAsState()
+        val likes = d?.likes?.takeIf { it >= 0 }?.let { "${Repository.compact(it)} likes" +
+            (dl?.takeIf { n -> n > 0 }?.let { n -> " · ${Repository.compact(n)} dislikes" } ?: "") }
         val views = d?.views?.takeIf { it >= 0 }?.let { "${Repository.compact(it)} views" } ?: video.views
         val date = d?.uploadDate ?: video.published
         Text(
@@ -109,9 +113,9 @@ fun ChannelActionsRow(video: VideoItem, d: StreamDetails?, acts: WatchActions, o
     }
 
     Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Avatar(d?.channelAvatar ?: video.channelAvatar, 40.dp, name,
+        Avatar(d?.channelAvatar ?: video.channelAvatar, 36.dp, name,
             Modifier.clickable(enabled = channelId != null) { channelId?.let { nav.channel(it) } })
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(10.dp))
         val subscribed = acts.subscribed
         Row(
             Modifier.height(40.dp).clip(RoundedCornerShape(50))
@@ -126,15 +130,22 @@ fun ChannelActionsRow(video: VideoItem, d: StreamDetails?, acts: WatchActions, o
                         if (!ok) { acts.subscribed = !target; toast(ctx, "Something went wrong") }
                     }
                 }
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (subscribed) { Icon(Icons.Outlined.NotificationsNone, null, tint = YT.Text, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(6.dp)) }
             Text(if (subscribed) "Subscribed" else "Subscribe", fontSize = 15.sp, fontWeight = FontWeight.Medium,
                 color = if (subscribed) YT.Text else YT.SubscribeText)
+            val subs = d?.subscribers?.substringBefore(" ")?.takeIf { it.isNotBlank() && it.any(Char::isDigit) }
+            if (subs != null) {
+                Text("  $subs", fontSize = 13.sp,
+                    color = (if (subscribed) YT.Text else YT.SubscribeText).copy(alpha = 0.7f))
+            }
         }
-        Spacer(Modifier.weight(1f))
-        ActionIcon(if (acts.liked) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp, "Like") {
+        Spacer(Modifier.width(4.dp))
+        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+        ActionIcon(if (acts.liked) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp, "Like", box = 40.dp) {
             if (!requireLogin()) return@ActionIcon
             val target = !acts.liked
             acts.liked = target; if (target) acts.disliked = false
@@ -143,7 +154,7 @@ fun ChannelActionsRow(video: VideoItem, d: StreamDetails?, acts: WatchActions, o
                 if (!ok) { acts.liked = !target; toast(ctx, "Something went wrong") }
             }
         }
-        ActionIcon(if (acts.disliked) Icons.Filled.ThumbDown else Icons.Outlined.ThumbDown, "Dislike") {
+        ActionIcon(if (acts.disliked) Icons.Filled.ThumbDown else Icons.Outlined.ThumbDown, "Dislike", box = 40.dp) {
             if (!requireLogin()) return@ActionIcon
             val target = !acts.disliked
             acts.disliked = target; if (target) acts.liked = false
@@ -152,9 +163,13 @@ fun ChannelActionsRow(video: VideoItem, d: StreamDetails?, acts: WatchActions, o
                 if (!ok) { acts.disliked = !target; toast(ctx, "Something went wrong") }
             }
         }
-        ActionIcon(ShareIcon, "Share") { shareUrl(ctx, "https://www.youtube.com/watch?v=$id") }
-        ActionIcon(Icons.Outlined.AutoAwesome, "Ask", onClick = onAsk)
-        ActionIcon(Icons.Rounded.MoreHoriz, "More") { more = true }
+        ActionIcon(Icons.Outlined.AutoAwesome, "Ask", box = 40.dp, onClick = onAsk)
+        ActionIcon(Icons.Outlined.BookmarkBorder, "Save to Watch later", box = 40.dp) {
+            if (!requireLogin()) return@ActionIcon
+            scope.launch { toast(ctx, if (Repository.addToWatchLater(id)) "Saved to Watch later" else "Couldn't save") }
+        }
+        ActionIcon(Icons.Rounded.MoreHoriz, "More", box = 40.dp) { more = true }
+        }
     }
 
     if (more) FloatingSheet({ more = false }) {
@@ -172,10 +187,19 @@ fun ChannelActionsRow(video: VideoItem, d: StreamDetails?, acts: WatchActions, o
 private val ShareIcon: ImageVector get() = Icons.Rounded.Reply
 
 @Composable
-internal fun ActionIcon(icon: ImageVector, desc: String, onClick: () -> Unit) {
+internal fun ActionIcon(icon: ImageVector, desc: String, label: String? = null, box: androidx.compose.ui.unit.Dp = 46.dp, onClick: () -> Unit) {
     val mirror = icon == Icons.Rounded.Reply
-    Box(Modifier.size(46.dp).clip(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        Icon(icon, desc, tint = YT.Text, modifier = Modifier.size(26.dp).then(if (mirror) Modifier.graphicsMirror() else Modifier))
+    if (label != null) {
+        Row(Modifier.height(46.dp).clip(RoundedCornerShape(50)).clickable(onClick = onClick).padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, desc, tint = YT.Text, modifier = Modifier.size(24.dp))
+            Spacer(Modifier.width(5.dp))
+            Text(label, color = YT.Text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        }
+        return
+    }
+    Box(Modifier.size(box).clip(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, desc, tint = YT.Text, modifier = Modifier.size(if (box < 46.dp) 24.dp else 26.dp).then(if (mirror) Modifier.graphicsMirror() else Modifier))
     }
 }
 
@@ -498,17 +522,20 @@ fun FullscreenActionBar(d: StreamDetails?, acts: WatchActions, onPanel: (String)
     val scope = rememberCoroutineScope()
     val loggedIn by AuthStore.loggedIn.collectAsState()
     val id = d?.id ?: return
+    val dislikes by PlayerController.dislikes.collectAsState()
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Row(
             Modifier.clip(RoundedCornerShape(50)).background(Color(0x59000000)).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            ActionIcon(if (acts.liked) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp, "Like") {
+            ActionIcon(if (acts.liked) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp, "Like",
+                label = d.likes.takeIf { it > 0 }?.let { Repository.compact(it + if (acts.liked) 1 else 0) }) {
                 if (!loggedIn) { toast(ctx, "Sign in to like"); return@ActionIcon }
                 val t = !acts.liked; acts.liked = t; if (t) acts.disliked = false
                 scope.launch { if (!(if (t) Repository.like(id) else Repository.removeLike(id))) acts.liked = !t }
             }
-            ActionIcon(if (acts.disliked) Icons.Filled.ThumbDown else Icons.Outlined.ThumbDown, "Dislike") {
+            ActionIcon(if (acts.disliked) Icons.Filled.ThumbDown else Icons.Outlined.ThumbDown, "Dislike",
+            label = dislikes?.takeIf { it > 0 }?.let { Repository.compact(it + if (acts.disliked) 1 else 0) }) {
                 if (!loggedIn) { toast(ctx, "Sign in to dislike"); return@ActionIcon }
                 val t = !acts.disliked; acts.disliked = t; if (t) acts.liked = false
                 scope.launch { if (!(if (t) Repository.dislike(id) else Repository.removeLike(id))) acts.disliked = !t }
