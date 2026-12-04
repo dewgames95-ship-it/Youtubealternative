@@ -25,7 +25,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.unit.dp
 
-/** Saves a video (no watermark) to the gallery: Movies/YouTube Premium. Video + audio are merged on the phone. */
+/** Saves a video (no watermark) to the gallery: Movies/Premium Tube. Video + audio are merged on the phone. */
 object Downloader {
     data class Choice(val label: String, val video: StreamOption, val audio: StreamOption?, val bytes: Long)
 
@@ -106,7 +106,7 @@ object Downloader {
                 val final = if (c.audio != null) { fetch(c.audio, af); mux(vf, af, out); out } else vf
                 notify("Saving to gallery…", 99)
                 save(ctx, final, d.title)
-                notify("Saved to gallery · Movies/YouTube Premium", 100, done = true)
+                notify("Saved to gallery · Movies/Premium Tube", 100, done = true)
                 kotlinx.coroutines.withContext(Dispatchers.Main) { toast(ctx, "Saved to gallery") }
             }.onFailure {
                 notify("Download failed: ${it.message}", 0, done = true)
@@ -146,7 +146,7 @@ object Downloader {
             val cv = ContentValues().apply {
                 put(MediaStore.Video.Media.DISPLAY_NAME, name)
                 put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-                put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/YouTube Premium")
+                put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/Premium Tube")
                 put(MediaStore.Video.Media.IS_PENDING, 1)
             }
             val uri = ctx.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, cv) ?: error("Can't write to gallery")
@@ -155,7 +155,7 @@ object Downloader {
             ctx.contentResolver.update(uri, cv, null, null)
         } else {
             @Suppress("DEPRECATION")
-            val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "YouTube Premium").apply { mkdirs() }
+            val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "Premium Tube").apply { mkdirs() }
             f.copyTo(File(dir, name), overwrite = true)
         }
     }
