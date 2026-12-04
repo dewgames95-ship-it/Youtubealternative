@@ -97,7 +97,7 @@ fun PlaylistScreen(playlistId: String) {
                 }
             },
         ) { item ->
-            if (item is FeedItem.Video) CompactVideoCard(item.video)
+            if (item is FeedItem.Video) { if (playlistId != "WL" || item.video.id in Repository.watchLaterIds) CompactVideoCard(item.video) }
             else FeedItemView(item, compact = true)
         }
         BackTopBar(

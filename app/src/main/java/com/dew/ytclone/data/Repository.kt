@@ -77,7 +77,9 @@ object Repository {
         }
     }
     suspend fun history(next: Any? = null) = browsePaged("FEhistory", cont = next)
-    suspend fun watchLater(next: Any? = null) = browsePaged("VLWL", cont = next)
+    suspend fun watchLater(next: Any? = null) = browsePaged("VLWL", cont = next).also { p ->
+        p.items.forEach { (it as? FeedItem.Video)?.video?.id?.let { id -> if (id !in watchLaterIds) watchLaterIds += id } }
+    }
     suspend fun likedVideos(next: Any? = null) = browsePaged("VLLL", cont = next)
     suspend fun libraryPlaylists(next: Any? = null) = browsePaged("FEplaylist_aggregation", cont = next)
     suspend fun subscribedChannels(next: Any? = null) = browsePaged("FEchannels", cont = next)
@@ -125,7 +127,10 @@ object Repository {
     suspend fun removeLike(id: String) = runCatching { InnerTube.removeLike(id) }.isSuccess
     suspend fun subscribe(channelId: String) = runCatching { InnerTube.subscribe(channelId) }.isSuccess
     suspend fun unsubscribe(channelId: String) = runCatching { InnerTube.unsubscribe(channelId) }.isSuccess
-    suspend fun addToWatchLater(id: String) = runCatching { InnerTube.addToWatchLater(id) }.isSuccess
+    /** Videos known to be in Watch later (from the WL list + this session's adds). */
+    val watchLaterIds = androidx.compose.runtime.mutableStateListOf<String>()
+    suspend fun addToWatchLater(id: String) = runCatching { InnerTube.addToWatchLater(id) }
+        .map { it.optString("status") != "STATUS_FAILED" }.getOrDefault(false).also { if (it && id !in watchLaterIds) watchLaterIds += id }
     /** User playlists for "Save to playlist": id, title, already contains the video. */
     suspend fun playlistsFor(videoId: String): List<Triple<String, String, Boolean>> = runCatching {
         val j = InnerTube.post("playlist/get_add_to_playlist", JSONObject().put("videoIds", org.json.JSONArray().put(videoId)))
@@ -157,7 +162,8 @@ object Repository {
             else JSONObject().put("removedVideoId", videoId).put("action", "ACTION_REMOVE_VIDEO_BY_VIDEO_ID"))))
     }.isSuccess
 
-    suspend fun removeFromWatchLater(id: String) = runCatching { InnerTube.removeFromWatchLater(id) }.isSuccess
+    suspend fun removeFromWatchLater(id: String) = runCatching { InnerTube.removeFromWatchLater(id) }
+        .map { it.optString("status") != "STATUS_FAILED" }.getOrDefault(false).also { if (it) watchLaterIds.remove(id) }
 
     /** Bell options (All / Personalized / None) per video's channel: label, params, selected. */
     val notifOptions = java.util.concurrent.ConcurrentHashMap<String, List<Triple<String, String, Boolean>>>()

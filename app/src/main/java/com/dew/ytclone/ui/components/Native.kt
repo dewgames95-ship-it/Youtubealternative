@@ -165,10 +165,14 @@ fun VideoMenuSheet(v: VideoItem, onDismiss: () -> Unit) {
         offset = androidx.compose.ui.unit.DpOffset((-8).dp, 0.dp),
         modifier = Modifier.widthIn(min = 260.dp),
     ) {
-        MenuItem(Icons.Outlined.Schedule, "Save to Watch Later") {
+        val inWl = v.id in Repository.watchLaterIds
+        MenuItem(Icons.Outlined.Schedule, if (inWl) "Remove from Watch Later" else "Save to Watch Later") {
             onDismiss()
             if (!loggedIn) { toast("Sign in to save videos"); return@MenuItem }
-            scope.launch { toast(if (Repository.addToWatchLater(v.id)) "Saved to Watch later" else "Couldn't save") }
+            scope.launch {
+                if (inWl) toast(if (Repository.removeFromWatchLater(v.id)) "Removed from Watch later" else "Couldn't remove")
+                else toast(if (Repository.addToWatchLater(v.id)) "Saved to Watch later" else "Couldn't save")
+            }
         }
         MenuItem(Icons.Outlined.BookmarkBorder, "Save to playlist") {
             if (!loggedIn) { onDismiss(); toast("Sign in to save videos"); return@MenuItem }
