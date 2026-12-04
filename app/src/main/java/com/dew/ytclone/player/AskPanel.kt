@@ -125,7 +125,8 @@ object Gemini {
         withContext(Dispatchers.IO) {
             // transcript (cheap) when captions exist, else let Gemini watch the YouTube video itself
             val tr = runCatching {
-                val c = d?.subtitles?.let { s -> s.firstOrNull { it.languageTag.startsWith("en") } ?: s.firstOrNull() }
+                val all = Captions.tracks(videoId).ifEmpty { d?.subtitles.orEmpty() }
+                val c = all.firstOrNull { it.languageTag.startsWith("en") } ?: all.firstOrNull()
                 c?.let { Captions.transcript(Captions.load(it)) }
             }.getOrNull()?.take(120_000)
             val context = buildString {

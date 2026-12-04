@@ -148,7 +148,7 @@ internal fun HomeTopBar(unread: Int, loggedIn: Boolean, onBell: () -> Unit, onSe
         Image(painterResource(R.drawable.ic_yt_logo), null, Modifier.size(width = 34.dp, height = 24.dp))
         Spacer(Modifier.width(4.dp))
         // YouTube Premium wordmark: tall condensed bold
-        Text("Premium", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp, maxLines = 1,
+        Text("Premium", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp, maxLines = 1,
             fontFamily = PremiumFont)
         Spacer(Modifier.weight(1f))
         // bell: badge drawn over an unclipped box so the "9+" is never cut
@@ -173,7 +173,8 @@ internal fun HomeTopBar(unread: Int, loggedIn: Boolean, onBell: () -> Unit, onSe
 }
 
 /** Condensed bold system font, close to the YouTube Premium wordmark. */
-internal val PremiumFont = androidx.compose.ui.text.font.FontFamily(android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.BOLD))
+/** Rounded condensed grotesk (Barlow Semi Condensed, OFL) - close to the Premium wordmark. */
+internal val PremiumFont = androidx.compose.ui.text.font.FontFamily(androidx.compose.ui.text.font.Font(com.dew.ytclone.R.font.premium_semibold, FontWeight.SemiBold))
 
 /** Horizontal strip of subscribed channels on top of the Subs feed. */
 @Composable

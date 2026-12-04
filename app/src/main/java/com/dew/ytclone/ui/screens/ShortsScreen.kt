@@ -153,11 +153,11 @@ fun ShortsScreen(startId: String?) {
             LaunchedEffect(pager.currentPage, items.size) {
                 if (pager.currentPage >= items.size - 3 && !loading) loadMore()
                 // prefetch details of the next short
-                items.getOrNull(pager.currentPage + 1)?.let { n ->
+                for (k in 1..2) items.getOrNull(pager.currentPage + k)?.let { n ->
                     if (n.id !in detailsCache) runCatching { Repository.stream(n.id) }.onSuccess { detailsCache[n.id] = it }
                 }
             }
-            VerticalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 0) { page ->
+            VerticalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
                 ShortPage(items[page], page == pager.currentPage, detailsCache)
             }
             if (loading) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp)) {
@@ -193,6 +193,7 @@ private fun ShortPage(video: VideoItem, isCurrent: Boolean, cache: MutableMap<St
     var subscribed by remember(video.id) { mutableStateOf(false) }
     var showComments by remember { mutableStateOf(false) }
     var showAsk by remember { mutableStateOf(false) }
+    var step by remember(video.id) { mutableIntStateOf(0) }
     var saved by remember(video.id) { mutableStateOf(false) }
     var dislikes by remember(video.id) { mutableStateOf<Long?>(null) }
     var hold2x by remember(video.id) { mutableStateOf(false) }   // finger held -> 2x
@@ -244,9 +245,15 @@ private fun ShortPage(video: VideoItem, isCurrent: Boolean, cache: MutableMap<St
                             resize = if (ratio < 0.8f) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
                         }
                     }
-                    override fun onPlayerError(e: androidx.media3.common.PlaybackException) { error = e.message ?: "Playback error" }
+                    override fun onPlayerError(e: androidx.media3.common.PlaybackException) {
+                        // try the next stream type before the web fallback
+                        val nb = if (step < 2) runCatching { PlayerController.buildSource(d, 720, step + 1, dash = false) }.getOrNull() else null
+                        if (nb != null) { step = nb.step.coerceAtLeast(step + 1); p.setMediaSource(nb.source); p.prepare(); p.playWhenReady = !paused }
+                        else error = e.message ?: "Playback error"
+                    }
                 })
-                val b = runCatching { PlayerController.buildSource(d, 720, 0) }.getOrNull()
+                // chunked DASH (fast start, no throttling), single quality - Shorts are short
+                val b = runCatching { PlayerController.buildSource(d, 720, 0, dash = true, adaptive = false) }.getOrNull()
                 if (b != null) {
                     p.setMediaSource(b.source)
                     p.prepare()
@@ -359,7 +366,7 @@ private fun ShortPage(video: VideoItem, isCurrent: Boolean, cache: MutableMap<St
 
         // bottom-left info
         Column(
-            Modifier.align(Alignment.BottomStart).fillMaxWidth(0.78f).padding(start = 12.dp, bottom = 16.dp)
+            Modifier.align(Alignment.BottomStart).fillMaxWidth(0.80f).padding(start = 12.dp, bottom = 78.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Avatar(avatar, 34.dp, channel, Modifier.clickable(enabled = channelId != null) { channelId?.let { nav.channel(it) } })
@@ -407,12 +414,13 @@ private fun ShortPage(video: VideoItem, isCurrent: Boolean, cache: MutableMap<St
 
         // right action column
         Column(
-            Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 16.dp),
+            Modifier.align(Alignment.BottomEnd).padding(end = 6.dp, bottom = 78.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             ShortAction(
-                if (liked) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp,
-                (d?.likes?.takeIf { it >= 0 }?.let { Repository.compact(it + if (liked) 1 else 0) } ?: "Like")
+                if (liked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                (d?.likes?.takeIf { it >= 0 }?.let { Repository.compact(it + if (liked) 1 else 0) } ?: "Like"),
+                tint = if (liked) Color(0xFFFF2D55) else Color.White,
             ) {
                 if (!loggedIn) { nav.login(); return@ShortAction }
                 val t = !liked; liked = t; if (t) disliked = false
@@ -421,15 +429,7 @@ private fun ShortPage(video: VideoItem, isCurrent: Boolean, cache: MutableMap<St
                     if (!ok) { liked = !t; toast(ctx, "Something went wrong") }
                 }
             }
-            ShortAction(
-                if (disliked) Icons.Filled.ThumbDown else Icons.Outlined.ThumbDown,
-                dislikes?.let { Repository.compact(it + if (disliked) 1 else 0) } ?: "Dislike"
-            ) {
-                if (!loggedIn) { nav.login(); return@ShortAction }
-                val t = !disliked; disliked = t; if (t) liked = false
-                scope.launch { if (t) Repository.dislike(video.id) else Repository.removeLike(video.id) }
-            }
-            ShortAction(Icons.Outlined.ChatBubbleOutline, d?.commentsCount?.takeIf { it >= 0 }?.let { Repository.compact(it) } ?: "Comments") {
+            ShortAction(Icons.AutoMirrored.Outlined.Comment, d?.commentsCount?.takeIf { it >= 0 }?.let { Repository.compact(it) } ?: "Comments") {
                 showComments = true
             }
             ShortAction(if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder, if (saved) "Saved" else "Save") {
@@ -447,9 +447,19 @@ private fun ShortPage(video: VideoItem, isCurrent: Boolean, cache: MutableMap<St
             SpinningAvatar(avatar, channel, spinning = isCurrent && !paused)
         }
 
-        // thin progress bar at the very bottom
-        if (isCurrent) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(2.dp).background(Color(0x44FFFFFF))) {
+        // thin progress bar above the comment bar
+        if (isCurrent) Box(Modifier.align(Alignment.BottomStart).padding(bottom = 66.dp).fillMaxWidth().height(2.dp).background(Color(0x44FFFFFF))) {
             Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(Color.White))
+        }
+        // "Comment…" bar with quick reactions (opens comments)
+        Row(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black).padding(horizontal = 12.dp, vertical = 8.dp)
+                .height(50.dp).clip(RoundedCornerShape(50)).background(Color(0xFF1F1F1F))
+                .clickable { showComments = true }.padding(start = 18.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Comment…", color = Color(0xFFAAAAAA), fontSize = 16.sp, modifier = Modifier.weight(1f))
+            listOf("❤️", "😂", "😢").forEach { e -> Text(e, fontSize = 24.sp, modifier = Modifier.padding(horizontal = 6.dp)) }
         }
     }
 
@@ -466,7 +476,7 @@ private fun ShortPage(video: VideoItem, isCurrent: Boolean, cache: MutableMap<St
 }
 
 @Composable
-private fun ShortAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, flip: Boolean = false, onClick: () -> Unit) {
+private fun ShortAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, flip: Boolean = false, tint: Color = Color.White, onClick: () -> Unit) {
     // tap pop + haptic like the real Shorts buttons
     val pop = remember { androidx.compose.animation.core.Animatable(1f) }
     val sc = rememberCoroutineScope()
@@ -480,7 +490,7 @@ private fun ShortAction(icon: androidx.compose.ui.graphics.vector.ImageVector, l
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(Modifier.size(44.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }, contentAlignment = Alignment.Center) {
-            Icon(icon, label, tint = Color.White, modifier = Modifier.size(30.dp).graphicsLayer { if (flip) scaleX = -1f })
+            Icon(icon, label, tint = tint, modifier = Modifier.size(30.dp).graphicsLayer { if (flip) scaleX = -1f })
         }
         Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1,
             style = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Color(0x99000000), blurRadius = 6f)))

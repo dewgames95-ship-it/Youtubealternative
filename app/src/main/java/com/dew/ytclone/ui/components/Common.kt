@@ -25,6 +25,9 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -132,6 +135,7 @@ fun VideoCard(v: VideoItem, onMore: (() -> Unit)? = null) {
     Column(
         Modifier.fillMaxWidth().padding(bottom = 14.dp).clip(RoundedCornerShape(16.dp))
             .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(bg, CardBase)))
+            .warmOnTouch(v.id)
             .pressable(0.985f, onLongClick = { menu = true }) { nav.video(v, thumb[0]) }
     ) {
         if (menu) VideoMenuSheet(v) { menu = false }
@@ -206,7 +210,7 @@ fun CompactVideoCard(v: VideoItem, index: Int? = null, onMore: (() -> Unit)? = n
     var menu by remember { mutableStateOf(false) }
     if (menu) VideoMenuSheet(v) { menu = false }
     val thumb = remember { arrayOfNulls<androidx.compose.ui.geometry.Rect>(1) }
-    Row(Modifier.fillMaxWidth().pressable(0.98f, onLongClick = { menu = true }) { nav.video(v, thumb[0]) }.padding(start = 14.dp, end = 2.dp, top = 6.dp, bottom = 6.dp)) {
+    Row(Modifier.fillMaxWidth().warmOnTouch(v.id).pressable(0.98f, onLongClick = { menu = true }) { nav.video(v, thumb[0]) }.padding(start = 14.dp, end = 2.dp, top = 6.dp, bottom = 6.dp)) {
         index?.let { Text("$it", style = MaterialTheme.typography.bodySmall, modifier = Modifier.width(20.dp).align(Alignment.CenterVertically)) }
         Box(Modifier.width(172.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(YT.Chip)
             .onGloballyPositioned { thumb[0] = it.boundsInWindow() }) {
@@ -355,6 +359,9 @@ class PagedState<T>(private val loader: suspend (next: Any?) -> Paged<T>) {
         loading = false
     }
 
+    /** Insert an item at the top (e.g. a comment the user just posted). */
+    fun prepend(item: T) { items = listOf(item) + items }
+
     suspend fun refresh() {
         refreshing = true
         started = false; ended = false; next = null; loading = false
@@ -414,6 +421,22 @@ fun <T> PagedColumn(
                     state.items.isEmpty() && state.ended -> EmptyView(emptyText)
                 }
             }
+        }
+    }
+}
+
+/** Begin fetching the video's streams on finger down (doesn't consume the touch). */
+fun Modifier.warmOnTouch(id: String): Modifier = this.pointerInput(id) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+        // only a still finger (tap / hold), not a scroll
+        val slop = viewConfiguration.touchSlop
+        val t0 = System.currentTimeMillis()
+        while (true) {
+            val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+            if ((ch.position - down.position).getDistance() > slop) break
+            if (!ch.pressed || System.currentTimeMillis() - t0 > 90) { Repository.warm(id); break }
         }
     }
 }

@@ -84,7 +84,7 @@ private fun GrowFromThumbnail(v: VideoItem) {
     val from = Watch.origin.collectAsState().value ?: return
     val prog = remember(from) { androidx.compose.animation.core.Animatable(0f) }
     LaunchedEffect(from) {
-        prog.animateTo(1f, androidx.compose.animation.core.tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+        prog.animateTo(1f, androidx.compose.animation.core.tween(240, easing = androidx.compose.animation.core.FastOutSlowInEasing))
         Watch.origin.value = null
     }
     val density = LocalDensity.current
@@ -181,12 +181,12 @@ private fun ExpandedPage(video: VideoItem, expanded: Boolean, fromThumb: Boolean
 
     AnimatedVisibility(
         visible = expanded,
-        enter = if (fromThumb) androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(260, delayMillis = 60)) +
-            androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(300), initialScale = 0.97f)
-        else slideInVertically(androidx.compose.animation.core.tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { it } +
+        enter = if (fromThumb) androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200, delayMillis = 30)) +
+            androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(220), initialScale = 0.97f)
+        else slideInVertically(androidx.compose.animation.core.tween(240, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { it } +
             androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200)),
-        exit = slideOutVertically(androidx.compose.animation.core.tween(250, easing = androidx.compose.animation.core.FastOutLinearInEasing)) { it } +
-            androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(250)),
+        exit = slideOutVertically(androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutLinearInEasing)) { it } +
+            androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(180)),
     ) {
         Column(
             Modifier.fillMaxSize().background(YT.Bg)

@@ -11,6 +11,33 @@ object Captions {
     data class Cue(val startMs: Long, val endMs: Long, val text: String)
 
     private val cache = HashMap<String, List<Cue>>()
+    private val trackCache = HashMap<String, List<SubtitleOption>>()
+
+    /**
+     * Caption tracks from the iOS player API: its timedtext links work without the web "PO token"
+     * (web / NewPipe links now return empty files).
+     */
+    suspend fun tracks(videoId: String): List<SubtitleOption> = withContext(Dispatchers.IO) {
+        synchronized(trackCache) { trackCache[videoId] }?.let { return@withContext it }
+        val body = org.json.JSONObject().put("videoId", videoId).put("context", org.json.JSONObject().put("client", org.json.JSONObject()
+            .put("clientName", "IOS").put("clientVersion", "20.10.4").put("deviceMake", "Apple").put("deviceModel", "iPhone16,2")
+            .put("osName", "iPhone").put("osVersion", "18.3.2.22D82").put("hl", "en")))
+        val txt = runCatching {
+            Http.client.newCall(Request.Builder().url("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
+                .header("User-Agent", "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)")
+                .post(okhttp3.RequestBody.Companion.run { body.toString().toRequestBody(okhttp3.MediaType.Companion.run { "application/json".toMediaType() }) })
+                .build()).execute().use { it.body?.string().orEmpty() }
+        }.getOrDefault("")
+        val arr = runCatching { org.json.JSONObject(txt).optJSONObject("captions")?.optJSONObject("playerCaptionsTracklistRenderer")?.optJSONArray("captionTracks") }.getOrNull()
+        val out = (0 until (arr?.length() ?: 0)).mapNotNull { i ->
+            val t = arr!!.optJSONObject(i) ?: return@mapNotNull null
+            val name = t.optJSONObject("name")?.let { n -> n.optString("simpleText").ifBlank { n.optJSONArray("runs")?.optJSONObject(0)?.optString("text").orEmpty() } }.orEmpty()
+            val asr = t.optString("kind") == "asr"
+            SubtitleOption(t.optString("baseUrl"), t.optString("languageCode"), name.ifBlank { t.optString("languageCode") } + if (asr && !name.contains("auto", true)) " (auto-generated)" else "", asr, "text/xml")
+        }.filter { it.url.isNotBlank() }
+        if (out.isNotEmpty()) synchronized(trackCache) { trackCache[videoId] = out }
+        out
+    }
 
     suspend fun load(c: SubtitleOption): List<Cue> = withContext(Dispatchers.IO) {
         cache[c.url]?.let { return@withContext it }

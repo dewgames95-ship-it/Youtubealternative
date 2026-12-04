@@ -19,6 +19,11 @@ object Prefs {
         get() = sp.getString("gemini_key", "")?.ifBlank { null } ?: com.dew.ytclone.BuildConfig.GEMINI_KEY
         set(v) { sp.edit().putString("gemini_key", v.trim()).apply() }
 
+    /** Captions stay off until the user turns them on; then English is picked automatically. */
+    var captionsOn: Boolean
+        get() = sp.getBoolean("captions_on", false)
+        set(v) { sp.edit().putBoolean("captions_on", v).apply() }
+
     var autoplay: Boolean
         get() = sp.getBoolean("autoplay", true)
         set(v) { sp.edit().putBoolean("autoplay", v).apply() }

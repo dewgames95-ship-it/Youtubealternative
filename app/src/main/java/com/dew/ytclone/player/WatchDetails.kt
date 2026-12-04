@@ -19,6 +19,12 @@ import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.PersonRemove
+import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.CalendarToday
@@ -109,6 +115,9 @@ fun ChannelActionsRow(video: VideoItem, d: StreamDetails?, acts: WatchActions, o
     val name = d?.channelName?.ifBlank { null } ?: video.channelName
     val id = d?.id ?: video.id
     var more by remember { mutableStateOf(false) }
+    var bellSheet by remember { mutableStateOf(false) }
+    var bell by remember(id) { mutableStateOf(Repository.notifOptions[id]?.firstOrNull { it.third }?.first ?: "Personalized") }
+    LaunchedEffect(id, acts.loaded) { Repository.notifOptions[id]?.firstOrNull { it.third }?.let { bell = it.first } }
 
     val hv = androidx.compose.ui.platform.LocalView.current
     fun requireLogin(): Boolean {
@@ -127,6 +136,7 @@ fun ChannelActionsRow(video: VideoItem, d: StreamDetails?, acts: WatchActions, o
                 .clickable(enabled = channelId != null) {
                     if (!requireLogin()) return@clickable
                     val cid = channelId ?: return@clickable
+                    if (acts.subscribed) { bellSheet = true; return@clickable }
                     val target = !acts.subscribed
                     acts.subscribed = target; com.dew.ytclone.ui.components.Haptics.confirm(hv)
                     scope.launch {
@@ -137,7 +147,7 @@ fun ChannelActionsRow(video: VideoItem, d: StreamDetails?, acts: WatchActions, o
                 .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (subscribed) { Icon(Icons.Outlined.NotificationsNone, null, tint = YT.Text, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)) }
+            if (subscribed) { Icon(bellIcon(bell), null, tint = YT.Text, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)) }
             Text(if (subscribed) "Subscribed" else "Subscribe", fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                 color = if (subscribed) YT.Text else YT.SubscribeText)
             val subs = d?.subscribers?.substringBefore(" ")?.takeIf { it.isNotBlank() && it.any(Char::isDigit) }
@@ -145,6 +155,7 @@ fun ChannelActionsRow(video: VideoItem, d: StreamDetails?, acts: WatchActions, o
                 Text(" $subs", fontSize = 12.sp,
                     color = (if (subscribed) YT.Text else YT.SubscribeText).copy(alpha = 0.7f))
             }
+            if (subscribed) Icon(Icons.Rounded.KeyboardArrowDown, null, tint = YT.Text, modifier = Modifier.size(18.dp))
         }
         Spacer(Modifier.width(4.dp))
         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),
@@ -184,6 +195,30 @@ fun ChannelActionsRow(video: VideoItem, d: StreamDetails?, acts: WatchActions, o
         }
     }
 
+    if (bellSheet) FloatingSheet({ bellSheet = false }) {
+        val opts = Repository.notifOptions[id].orEmpty()
+        Text("Notifications", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = YT.Text, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp))
+        opts.forEach { (label, params, _) ->
+            Row(Modifier.fillMaxWidth().clickable {
+                bellSheet = false; val old = bell; bell = label
+                scope.launch { if (!Repository.setNotification(params)) { bell = old; toast(ctx, "Couldn't change notifications") } }
+            }.padding(horizontal = 20.dp, vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(bellIcon(label), null, tint = YT.Text, modifier = Modifier.size(26.dp))
+                Spacer(Modifier.width(20.dp))
+                Text(label, fontSize = 17.sp, color = YT.Text, modifier = Modifier.weight(1f))
+                if (label == bell) Icon(Icons.Rounded.Check, null, tint = YT.Text)
+            }
+        }
+        if (opts.isEmpty()) Text("Bell options load after the page refreshes", fontSize = 13.sp, color = YT.TextSecondary,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+        SheetItem(Icons.Outlined.PersonRemove, "Unsubscribe") {
+            bellSheet = false
+            val cid = channelId ?: return@SheetItem
+            acts.subscribed = false
+            scope.launch { if (!Repository.unsubscribe(cid)) { acts.subscribed = true; toast(ctx, "Something went wrong") } else toast(ctx, "Unsubscribed") }
+        }
+    }
+
     if (more) FloatingSheet({ more = false }) {
         SheetItem(Icons.AutoMirrored.Outlined.PlaylistAdd, "Save to Watch later") {
             more = false
@@ -193,6 +228,12 @@ fun ChannelActionsRow(video: VideoItem, d: StreamDetails?, acts: WatchActions, o
         SheetItem(Icons.Outlined.AutoAwesome, "Ask about this video") { more = false; onAsk() }
         SheetItem(ShareIcon, "Share") { more = false; shareUrl(ctx, "https://www.youtube.com/watch?v=$id") }
     }
+}
+
+private fun bellIcon(label: String): ImageVector = when {
+    label.startsWith("All", true) -> Icons.Filled.NotificationsActive
+    label.startsWith("None", true) -> Icons.Outlined.NotificationsOff
+    else -> Icons.Outlined.NotificationsNone
 }
 
 /** Share arrow (Material "Reply" mirrored looks like YouTube's share icon). */
@@ -429,18 +470,64 @@ fun CommentsPanel(videoId: String, state: PagedState<CommentItem>, onClose: () -
             }
         }
         HorizontalDivider(color = Color(0xFF3F3F3F))
-        Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            val acc by com.dew.ytclone.ui.Session.account.collectAsState()
-            Avatar(acc?.avatar, 32.dp, acc?.name ?: "Y")
-            Spacer(Modifier.width(12.dp))
-            Box(Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(50)).background(CardBg)
-                .clickable { toast(ctx, "Posting comments isn't supported yet") }.padding(horizontal = 18.dp),
-                contentAlignment = Alignment.CenterStart) {
-                Text("Comment…", fontSize = 16.sp, color = YT.TextSecondary)
+        val loggedIn by AuthStore.loggedIn.collectAsState()
+        val posted = remember(videoId) { mutableStateListOf<CommentItem>() }
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 14.dp, vertical = 8.dp)) {
+            var text by remember { mutableStateOf("") }
+            var sending by remember { mutableStateOf(false) }
+            fun send(t: String) {
+                if (t.isBlank() || sending) return
+                if (!loggedIn) { toast(ctx, "Sign in to comment"); return }
+                sending = true
+                scope.launch {
+                    val ok = com.dew.ytclone.data.innertube.YtComments.post(videoId, t.trim())
+                    sending = false
+                    if (ok) { text = ""; toast(ctx, "Comment posted"); state.prepend(CommentItem("new" + System.currentTimeMillis(),
+                        com.dew.ytclone.ui.Session.account.value?.let { it.handle ?: it.name } ?: "You",
+                        com.dew.ytclone.ui.Session.account.value?.avatar, null, t.trim(), "", "now", 0, false, false)); listState.animateScrollToItem(0) }
+                    else toast(ctx, "Couldn't post comment")
+                }
+            }
+            if (text.isEmpty()) Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                listOf("❤️", "🙌", "🔥", "👏", "😢", "😍", "😮", "😂").forEach { e ->
+                    Text(e, fontSize = 24.sp, modifier = Modifier.clip(CircleShape).clickable { text += e }.padding(6.dp))
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val acc by com.dew.ytclone.ui.Session.account.collectAsState()
+                Avatar(acc?.avatar, 32.dp, acc?.name ?: "Y")
+                Spacer(Modifier.width(10.dp))
+                TextField(
+                    text, { text = it }, placeholder = { Text(if (loggedIn) "Add a comment…" else "Sign in to comment", fontSize = 15.sp) },
+                    maxLines = 4, shape = RoundedCornerShape(22.dp), modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                    enabled = loggedIn,
+                    colors = TextFieldDefaults.colors(focusedContainerColor = CardBg, unfocusedContainerColor = CardBg, disabledContainerColor = CardBg,
+                        focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, disabledIndicatorColor = Color.Transparent, cursorColor = YT.Text),
+                )
+                if (text.isNotBlank()) IconButton({ send(text) }, enabled = !sending) {
+                    if (sending) CircularProgressIndicator(Modifier.size(20.dp), color = YT.Text, strokeWidth = 2.dp)
+                    else Icon(Icons.AutoMirrored.Outlined.Send, "Send", tint = YT.Blue)
+                }
             }
         }
     }
 }
+
+/** Small inline reply input under a comment. */
+@Composable
+private fun ReplyBox(hint: String, onSend: (String) -> Unit) {
+    var text by remember { mutableStateOf("") }
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        TextField(text, { text = it }, placeholder = { Text(hint, fontSize = 14.sp, maxLines = 1) }, maxLines = 3,
+            shape = RoundedCornerShape(18.dp), modifier = Modifier.weight(1f),
+            colors = TextFieldDefaults.colors(focusedContainerColor = CardBg, unfocusedContainerColor = CardBg,
+                focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, cursorColor = YT.Text))
+        IconButton({ if (text.isNotBlank()) { onSend(text.trim()); } }) { Icon(Icons.AutoMirrored.Outlined.Send, "Reply", tint = YT.Blue) }
+    }
+}
+
+/** "1.2K" stays, "12" -> "13" (optimistic like). */
+private fun bump(s: String): String = s.toIntOrNull()?.let { (it + 1).toString() } ?: if (s.isBlank()) "1" else s
 
 @Composable
 private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
@@ -477,6 +564,24 @@ private fun CommentRow(videoId: String, c: CommentItem, small: Boolean = false) 
     var repliesError by remember { mutableStateOf(false) }
     var started by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val ctx = LocalContext.current
+    val view = androidx.compose.ui.platform.LocalView.current
+    val loggedIn by AuthStore.loggedIn.collectAsState()
+    val acts = remember(c.id) { com.dew.ytclone.data.innertube.YtComments.actions(c.id) }
+    var liked by remember(c.id) { mutableStateOf(acts?.liked == true) }
+    var disliked by remember(c.id) { mutableStateOf(acts?.disliked == true) }
+    var replying by remember(c.id) { mutableStateOf(false) }
+    val baseLikes = remember(c.id) { c.likes }
+    val likeText = if (liked && acts?.liked != true) bump(baseLikes) else if (!liked && acts?.liked == true) baseLikes else baseLikes
+    fun toggle(like: Boolean) {
+        if (!loggedIn) { toast(ctx, "Sign in to rate comments"); return }
+        val a = acts ?: com.dew.ytclone.data.innertube.YtComments.actions(c.id)
+        com.dew.ytclone.ui.components.Haptics.click(view)
+        val token = if (like) { val t = !liked; liked = t; if (t) disliked = false; if (t) a?.like else a?.unlike }
+            else { val t = !disliked; disliked = t; if (t) liked = false; if (t) a?.dislike else a?.undislike }
+        if (token == null) { toast(ctx, "Open comments again to rate"); return }
+        scope.launch { if (!com.dew.ytclone.data.innertube.YtComments.perform(token)) toast(ctx, "Something went wrong") }
+    }
 
     fun loadReplies() {
         if (repliesLoading) return
@@ -518,14 +623,34 @@ private fun CommentRow(videoId: String, c: CommentItem, small: Boolean = false) 
                 fontSize = 15.sp, color = YT.Text, lineHeight = 21.sp,
                 modifier = Modifier.clickable(enabled = long) { expanded = !expanded }
             )
-            Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.ThumbUp, null, tint = YT.Text, modifier = Modifier.padding(vertical = 8.dp).size(19.dp))
-                Text(c.likes.ifBlank { "" }, fontSize = 13.sp, color = YT.TextSecondary, modifier = Modifier.padding(start = 6.dp).widthIn(min = 28.dp))
-                Spacer(Modifier.width(14.dp))
-                Icon(Icons.Outlined.ThumbDown, null, tint = YT.Text, modifier = Modifier.size(19.dp))
-                Spacer(Modifier.width(34.dp))
-                Icon(Icons.AutoMirrored.Outlined.Comment, null, tint = YT.Text, modifier = Modifier.size(19.dp))
-                if (c.isHearted) { Spacer(Modifier.width(24.dp)); Icon(Icons.Filled.Favorite, null, tint = YT.Red, modifier = Modifier.size(17.dp)) }
+            Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(36.dp).clip(CircleShape).pressable(0.8f) { toggle(true) }, contentAlignment = Alignment.Center) {
+                    Icon(if (liked) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp, "Like", tint = YT.Text, modifier = Modifier.size(19.dp))
+                }
+                Text(likeText, fontSize = 13.sp, color = YT.TextSecondary, modifier = Modifier.widthIn(min = 28.dp))
+                Box(Modifier.size(36.dp).clip(CircleShape).pressable(0.8f) { toggle(false) }, contentAlignment = Alignment.Center) {
+                    Icon(if (disliked) Icons.Filled.ThumbDown else Icons.Outlined.ThumbDown, "Dislike", tint = YT.Text, modifier = Modifier.size(19.dp))
+                }
+                Spacer(Modifier.width(10.dp))
+                Box(Modifier.size(36.dp).clip(CircleShape).pressable(0.8f) {
+                    if (!loggedIn) { toast(ctx, "Sign in to reply"); return@pressable }
+                    replying = !replying
+                }, contentAlignment = Alignment.Center) {
+                    Icon(Icons.AutoMirrored.Outlined.Comment, "Reply", tint = YT.Text, modifier = Modifier.size(19.dp))
+                }
+                if (c.isHearted) { Spacer(Modifier.width(14.dp)); Icon(Icons.Filled.Favorite, null, tint = YT.Red, modifier = Modifier.size(17.dp)) }
+            }
+            if (replying) ReplyBox("Reply to ${c.author}…") { text ->
+                scope.launch {
+                    val ok = com.dew.ytclone.data.innertube.YtComments.reply(c.id, text)
+                    toast(ctx, if (ok) "Reply posted" else "Couldn't post reply")
+                    if (ok) {
+                        replying = false
+                        val acc = com.dew.ytclone.ui.Session.account.value
+                        replies = listOf(CommentItem("new" + System.currentTimeMillis(), acc?.handle ?: acc?.name ?: "You", acc?.avatar, null, text, "", "now", 0, false, false)) + replies
+                        showReplies = true; started = true
+                    }
+                }
             }
             if (c.replyCount > 0 && c.repliesPage != null && !small) {
                 Text(

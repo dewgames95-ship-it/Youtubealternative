@@ -6,6 +6,8 @@ import com.dew.ytclone.data.innertube.Parser
 import com.dew.ytclone.data.model.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 import org.schabi.newpipe.extractor.Image
 import org.schabi.newpipe.extractor.InfoItem
@@ -126,10 +128,35 @@ object Repository {
     suspend fun addToWatchLater(id: String) = runCatching { InnerTube.addToWatchLater(id) }.isSuccess
     suspend fun removeFromWatchLater(id: String) = runCatching { InnerTube.removeFromWatchLater(id) }.isSuccess
 
+    /** Bell options (All / Personalized / None) per video's channel: label, params, selected. */
+    val notifOptions = java.util.concurrent.ConcurrentHashMap<String, List<Triple<String, String, Boolean>>>()
+
+    private fun notificationOptions(j: JSONObject): List<Triple<String, String, Boolean>> {
+        val out = mutableListOf<Triple<String, String, Boolean>>()
+        fun w(n: Any?) {
+            when (n) {
+                is org.json.JSONArray -> for (i in 0 until n.length()) w(n.opt(i))
+                is JSONObject -> {
+                    val item = n.optJSONObject("menuServiceItemRenderer") ?: n.optJSONObject("listItemViewModel")
+                    val ep = item?.let { Parser.findObject(it, "modifyChannelNotificationPreferenceEndpoint") }
+                    if (item != null && ep != null) {
+                        val label = Parser.text(item.opt("text")).ifEmpty { item.optJSONObject("title")?.optString("content").orEmpty() }
+                        if (label.isNotBlank()) out += Triple(label, ep.optString("params"), item.optBoolean("isSelected", false))
+                    } else for (k in n.keys()) w(n.opt(k))
+                }
+            }
+        }
+        w(j); return out.distinctBy { it.first }
+    }
+
+    suspend fun setNotification(params: String) =
+        runCatching { InnerTube.post("notification/modify_channel_preference", JSONObject().put("params", params)) }.isSuccess
+
     /** Like / subscribe state of a video for the signed-in user. */
     suspend fun watchState(videoId: String): Pair<Boolean, Boolean> = runCatching {
         val j = InnerTube.next(videoId)
         val s = j.toString()
+        notifOptions[videoId] = notificationOptions(j)
         val liked = Regex("\"likeStatus\":\"LIKE\"").containsMatchIn(s)
         val subscribed = Parser.findObject(j, "subscribeButtonRenderer")?.optBoolean("subscribed")
             ?: Regex("\"subscribed\":true").containsMatchIn(s)
@@ -157,10 +184,21 @@ object Repository {
         override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Pair<Long, StreamDetails>>) = size > 24
     }
 
+    private val inflight = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Deferred<StreamDetails>>()
+    private val bg = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+
     suspend fun stream(videoId: String): StreamDetails {
         synchronized(streamCache) { streamCache[videoId] }?.let { (t, d) -> if (System.currentTimeMillis() - t < 60 * 60_000) return d }
-        return fetchStream(videoId).also { d -> synchronized(streamCache) { streamCache[videoId] = System.currentTimeMillis() to d } }
+        // one network fetch per video even if a press-prefetch and the player ask at the same time
+        val job = inflight.getOrPut(videoId) {
+            bg.async { fetchStream(videoId).also { d -> synchronized(streamCache) { streamCache[videoId] = System.currentTimeMillis() to d } } }
+                .also { it.invokeOnCompletion { _ -> inflight.remove(videoId) } }
+        }
+        return job.await()
     }
+
+    /** Start loading as soon as a finger touches a video card (open feels instant). */
+    fun warm(videoId: String) { if (videoId.isNotBlank()) bg.launch { runCatching { stream(videoId) } } }
 
     /** warm the cache in the background (next video) */
     suspend fun prefetch(videoId: String) { runCatching { stream(videoId) } }
@@ -209,18 +247,22 @@ object Repository {
 
     suspend fun comments(videoId: String, next: Any? = null): Paged<CommentItem> = withContext(Dispatchers.IO) {
         val url = "https://www.youtube.com/watch?v=$videoId"
-        if (next is Page) {
-            val p = CommentsInfo.getMoreItems(yt, url, next)
-            Paged(p.items.map { comment(it) }, p.nextPage)
-        } else {
-            val info = CommentsInfo.getInfo(yt, url)
-            Paged(info.relatedItems.map { comment(it) }, info.nextPage)
+        when {
+            // InnerTube first: carries like / reply tokens; NewPipe as fallback
+            next == null -> runCatching { com.dew.ytclone.data.innertube.YtComments.page(videoId, null) }.getOrNull()
+                ?.takeIf { it.items.isNotEmpty() }
+                ?: CommentsInfo.getInfo(yt, url).let { info -> Paged(info.relatedItems.map { comment(it) }, info.nextPage) }
+            next is String -> com.dew.ytclone.data.innertube.YtComments.page(videoId, next)
+            else -> CommentsInfo.getMoreItems(yt, url, next as Page).let { p -> Paged(p.items.map { comment(it) }, p.nextPage) }
         }
     }
 
     suspend fun replies(videoId: String, repliesPage: Any): Paged<CommentItem> = withContext(Dispatchers.IO) {
-        val p = CommentsInfo.getMoreItems(yt, "https://www.youtube.com/watch?v=$videoId", repliesPage as Page)
-        Paged(p.items.map { comment(it) }, p.nextPage)
+        when (repliesPage) {
+            is com.dew.ytclone.data.innertube.YtComments.RepliesToken -> com.dew.ytclone.data.innertube.YtComments.replies(videoId, repliesPage)
+            is String -> com.dew.ytclone.data.innertube.YtComments.replies(videoId, com.dew.ytclone.data.innertube.YtComments.RepliesToken(repliesPage))
+            else -> CommentsInfo.getMoreItems(yt, "https://www.youtube.com/watch?v=$videoId", repliesPage as Page).let { p -> Paged(p.items.map { comment(it) }, p.nextPage) }
+        }
     }
 
     suspend fun channel(channelIdOrUrl: String): ChannelDetails = withContext(Dispatchers.IO) {
