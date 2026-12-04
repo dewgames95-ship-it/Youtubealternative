@@ -346,18 +346,24 @@ class PagedState<T>(private val loader: suspend (next: Any?) -> Paged<T>) {
     private var next: Any? = null
     var ended by mutableStateOf(false); private set
     private var started = false
+    var onFirst: ((List<T>) -> Unit)? = null
+    val loaded get() = started
 
     suspend fun loadMore() {
         if (loading || ended) return
         loading = true; error = null
         runCatching { loader(if (started) next else null) }
             .onSuccess { p ->
+                if (!started) onFirst?.invoke(p.items)
                 items = if (started) items + p.items else p.items
                 started = true; next = p.next; ended = p.next == null
             }
             .onFailure { error = it.message ?: it.javaClass.simpleName }
         loading = false
     }
+
+    /** Show cached items instantly; the next loadMore() replaces them with fresh data. */
+    fun seed(list: List<T>) { if (items.isEmpty()) items = list }
 
     /** Insert an item at the top (e.g. a comment the user just posted). */
     fun prepend(item: T) { items = listOf(item) + items }

@@ -39,6 +39,15 @@ object HomeStore {
     fun list(key: String): LazyListState = lists.getOrPut(key) { LazyListState() }
 
     fun feed(key: String): PagedState<FeedItem> = feeds.getOrPut(key) {
+        build(key).also { st ->
+            if (key == "tab:Home" || key == "tab:Subs") {
+                st.seed(FeedCache.read(key))
+                st.onFirst = { FeedCache.write(key, it) }
+            }
+        }
+    }
+
+    private fun build(key: String): PagedState<FeedItem> = run {
         when {
             key.startsWith("chip:") -> { val q = key.removePrefix("chip:"); PagedState { n -> Repository.search(q, n) } }
             key == "tab:Home" -> PagedState { n -> Repository.home(n) }
@@ -46,4 +55,25 @@ object HomeStore {
             else -> { val t = key.removePrefix("tab:"); PagedState { n -> FeedsExtra.destination(t, n) } }
         }
     }
+}
+
+/** Tiny disk cache of the first page of Home/Subs, so the feed shows instantly on app start. */
+object FeedCache {
+    private fun file(key: String) = java.io.File(com.dew.ytclone.App.instance.cacheDir, "feed_" + key.replace(":", "_") + ".json")
+    fun write(key: String, items: List<FeedItem>) = runCatching {
+        val a = org.json.JSONArray()
+        items.mapNotNull { (it as? FeedItem.Video)?.video }.take(30).forEach { v ->
+            a.put(org.json.JSONObject().put("id", v.id).put("t", v.title).put("c", v.channelName).put("ci", v.channelId)
+                .put("ca", v.channelAvatar).put("th", v.thumbnail).put("d", v.duration).put("v", v.views).put("p", v.published)
+                .put("s", v.isShort).put("l", v.isLive))
+        }
+        file(key).writeText(a.toString())
+    }
+    fun read(key: String): List<FeedItem> = runCatching {
+        val a = org.json.JSONArray(file(key).readText())
+        fun org.json.JSONObject.o(k: String) = optString(k).ifBlank { null }?.takeIf { it != "null" }
+        (0 until a.length()).map { i -> val o = a.getJSONObject(i)
+            FeedItem.Video(com.dew.ytclone.data.model.VideoItem(o.getString("id"), o.optString("t"), o.optString("c"), o.o("ci"), o.o("ca"),
+                o.optString("th"), o.o("d"), o.o("v"), o.o("p"), o.optBoolean("s"), o.optBoolean("l"))) }
+    }.getOrDefault(emptyList())
 }

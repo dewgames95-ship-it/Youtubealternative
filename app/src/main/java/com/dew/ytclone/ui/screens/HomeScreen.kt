@@ -132,7 +132,7 @@ internal fun UnreadEffect(loggedIn: Boolean) {
 internal fun FeedPane(key: String, isSubs: Boolean) {
     val state = remember(key) { HomeStore.feed(key) }
     val listState = remember(key) { HomeStore.list(key) }
-    LaunchedEffect(state) { if (state.items.isEmpty() || state.error != null) state.loadMore() }
+    LaunchedEffect(state) { if (!state.loaded || state.error != null) state.loadMore() }
 
     PagedColumn(
         state, Modifier.fillMaxSize(), listState = listState,

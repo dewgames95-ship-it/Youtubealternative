@@ -44,7 +44,7 @@ fun SubscriptionsScreen() {
         }
         val state = remember { HomeStore.feed(SUBS_KEY) }
         val listState = remember { HomeStore.list(SUBS_KEY) }
-        LaunchedEffect(state) { if (state.items.isEmpty() || state.error != null) state.loadMore() }
+        LaunchedEffect(state) { if (!state.loaded || state.error != null) state.loadMore() }
 
         PagedColumn(
             state, Modifier.fillMaxSize(), listState = listState,

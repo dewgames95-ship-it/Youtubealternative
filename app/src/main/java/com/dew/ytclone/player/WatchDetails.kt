@@ -97,7 +97,9 @@ fun TitleBlock(video: VideoItem, d: StreamDetails?, onMore: () -> Unit) {
         val channel = d?.channelName?.ifBlank { null } ?: video.channelName
         val dl by PlayerController.dislikes.collectAsState()
         val likes: String? = null // counts now sit under the like / dislike icons
-        val views = d?.views?.takeIf { it >= 0 }?.let { "${Repository.compact(it)} views" } ?: video.views
+        var live by remember(video.id) { mutableStateOf<Long?>(null) }
+        LaunchedEffect(video.id) { while (true) { kotlinx.coroutines.delay(if (live == null) 1500 else 30_000); Repository.liveViews(video.id)?.let { live = it } } }
+        val views = (live ?: d?.views)?.takeIf { it >= 0 }?.let { "${Repository.compact(it)} views" } ?: video.views
         val date = d?.uploadDate ?: video.published
         Text(
             buildAnnotatedString {

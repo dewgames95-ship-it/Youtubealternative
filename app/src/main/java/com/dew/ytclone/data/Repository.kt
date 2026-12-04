@@ -218,8 +218,14 @@ object Repository {
     private val inflight = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Deferred<StreamDetails>>()
     private val bg = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
 
+    /** Current exact view count (fresh, for live refresh). */
+    suspend fun liveViews(videoId: String): Long? = runCatching {
+        val v = com.dew.ytclone.data.innertube.Parser.findObject(com.dew.ytclone.data.innertube.InnerTube.next(videoId), "videoViewCountRenderer")
+        com.dew.ytclone.data.innertube.Parser.text(v?.opt("viewCount")).filter { it.isDigit() }.toLongOrNull()
+    }.getOrNull()
+
     suspend fun stream(videoId: String): StreamDetails {
-        synchronized(streamCache) { streamCache[videoId] }?.let { (t, d) -> if (System.currentTimeMillis() - t < 60 * 60_000) return d }
+        synchronized(streamCache) { streamCache[videoId] }?.let { (t, d) -> if (System.currentTimeMillis() - t < 5 * 60_000) return d }
         // one network fetch per video even if a press-prefetch and the player ask at the same time
         val job = inflight.getOrPut(videoId) {
             bg.async { fetchStream(videoId).also { d -> synchronized(streamCache) { streamCache[videoId] = System.currentTimeMillis() to d } } }
