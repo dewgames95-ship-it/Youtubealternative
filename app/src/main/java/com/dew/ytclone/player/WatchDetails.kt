@@ -326,8 +326,8 @@ fun PanelHeader(title: String, onClose: () -> Unit, extra: (@Composable () -> Un
         Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
             Box(Modifier.size(width = 40.dp, height = 4.dp).clip(CircleShape).background(Color(0xFF5F5F5F)))
         }
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = YT.Text, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Row(Modifier.fillMaxWidth().height(54.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = YT.Text, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
             extra?.invoke()
             IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "Close", tint = YT.Text, modifier = Modifier.size(28.dp)) }
         }
@@ -540,10 +540,10 @@ private fun bump(s: String): String = s.toIntOrNull()?.let { (it + 1).toString()
 @Composable
 private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
     Box(
-        Modifier.height(36.dp).clip(RoundedCornerShape(10.dp)).background(if (selected) YT.ChipSelected else CardBg)
-            .clickable(onClick = onClick).padding(horizontal = 16.dp),
+        Modifier.height(32.dp).clip(RoundedCornerShape(8.dp)).background(if (selected) YT.ChipSelected else CardBg)
+            .clickable(onClick = onClick).padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center
-    ) { Text(label, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = if (selected) YT.Bg else YT.Text) }
+    ) { Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = if (selected) YT.Bg else YT.Text) }
 }
 
 /** Comments as a bottom sheet (used by Shorts). */
@@ -608,7 +608,7 @@ private fun CommentRow(videoId: String, c: CommentItem, small: Boolean = false) 
         .drawBehind {
             // thread line from the avatar down to the replies (like the app)
             if (threaded) {
-                val x = 16.dp.toPx(); val top = 40.dp.toPx(); val bottom = size.height - 18.dp.toPx()
+                val x = 20.dp.toPx(); val top = 46.dp.toPx(); val bottom = size.height - 18.dp.toPx()
                 if (bottom > top) {
                     val path = androidx.compose.ui.graphics.Path().apply {
                         moveTo(x, top); lineTo(x, bottom - 10.dp.toPx())
@@ -619,8 +619,8 @@ private fun CommentRow(videoId: String, c: CommentItem, small: Boolean = false) 
                 }
             }
         }) {
-        Avatar(c.authorAvatar, if (small) 24.dp else 32.dp, c.author)
-        Spacer(Modifier.width(12.dp))
+        Avatar(c.authorAvatar, if (small) 24.dp else 40.dp, c.author)
+        Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
             if (c.isPinned) Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.PushPin, null, tint = YT.TextSecondary, modifier = Modifier.size(13.dp))
@@ -630,7 +630,7 @@ private fun CommentRow(videoId: String, c: CommentItem, small: Boolean = false) 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     (if (c.author.startsWith("@")) c.author else "@${c.author}") + (if (c.published.isNotBlank()) " • ${c.published}" else ""),
-                    fontSize = 13.sp, color = YT.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
+                    fontSize = 12.sp, color = YT.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
                 )
                 Icon(Icons.Rounded.MoreHoriz, null, tint = YT.Text, modifier = Modifier.padding(horizontal = 8.dp).size(20.dp))
             }
@@ -643,7 +643,7 @@ private fun CommentRow(videoId: String, c: CommentItem, small: Boolean = false) 
                         withStyle(SpanStyle(color = YT.TextSecondary)) { append("Read more") }
                     } else append(linkify(c.text))
                 },
-                fontSize = 15.sp, color = YT.Text, lineHeight = 21.sp,
+                fontSize = 14.sp, color = YT.Text, lineHeight = 20.sp,
                 modifier = Modifier.clickable(enabled = long) { expanded = !expanded }
             )
             Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -120,17 +120,17 @@ fun Scrubber(
             }
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            val h = 3.dp.toPx()
+            val h = (if (drag != null) 4.dp else 2.dp).toPx()
             val y = size.height / 2 - h / 2
             drawRect(Color(0x4DFFFFFF), Offset(0f, y), Size(size.width, h))
             drawRect(Color(0x80FFFFFF), Offset(0f, y), Size(size.width * bufFrac, h))
             drawRect(YT.Red, Offset(0f, y), Size(size.width * frac, h))
             // chapter gaps like the YouTube seek bar
             if (duration > 0) chapters.forEach { c ->
-                if (c > 0) drawRect(Color.Black, Offset(size.width * c / duration - 1.5f, y), Size(3f, h))
+                if (c > 0) drawRect(Color.Black, Offset(size.width * c / duration - 1.dp.toPx(), y), Size(2.dp.toPx(), h))
             }
             if (thumb) {
-                val r = (if (drag != null) 10.dp else 7.dp).toPx()
+                val r = (if (drag != null) 10.dp else 6.dp).toPx()
                 drawCircle(YT.Red, r, Offset((size.width * frac).coerceIn(r, size.width - r), size.height / 2))
             }
         }
@@ -410,7 +410,7 @@ fun PlayerControls(
                 // centre row
                 Row(
                     Modifier.align(Alignment.Center).fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(if (fullscreen) 56.dp else 34.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.spacedBy(if (fullscreen) 40.dp else 24.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically
                 ) {
                     CircleBtn(Icons.Rounded.Replay10, "Back 10 seconds", side, side * 0.6f) {
                         PlayerController.seekBy(-10_000); com.dew.ytclone.ui.components.Haptics.tick(hapticView)
@@ -752,10 +752,10 @@ private fun SheetTitle(title: String, onBack: () -> Unit) {
 
 @Composable
 private fun MenuRow(icon: ImageVector, title: String, value: String?, chevron: Boolean = true, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, tint = YT.Text, modifier = Modifier.size(26.dp))
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = YT.Text, modifier = Modifier.size(24.dp))
         Spacer(Modifier.width(20.dp))
-        Text(title, fontSize = 17.sp, color = YT.Text)
+        Text(title, fontSize = 16.sp, color = YT.Text)
         Spacer(Modifier.width(12.dp))
         Text(value ?: "", fontSize = 15.sp, color = YT.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.End, modifier = Modifier.weight(1f))

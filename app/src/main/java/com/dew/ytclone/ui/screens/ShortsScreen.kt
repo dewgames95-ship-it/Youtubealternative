@@ -560,9 +560,9 @@ private fun ShortPage(video: VideoItem, isCurrent: Boolean, cache: MutableMap<St
 
 @Composable
 private fun ShortMenuRow(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, value: String? = null, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, tint = YT.Text, modifier = Modifier.size(24.dp))
-        Spacer(Modifier.width(18.dp))
+        Spacer(Modifier.width(20.dp))
         Text(text, color = YT.Text, fontSize = 16.sp, modifier = Modifier.weight(1f))
         if (value != null) Text(value, color = YT.TextSecondary, fontSize = 13.sp)
     }
